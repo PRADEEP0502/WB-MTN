@@ -3,7 +3,7 @@
 // Opens the performance marks page. Run with: npm run marks
 
 const os = require('os');
-require('../src/config'); // reads .env
+const { loadGroupIds, loadPendingPhoto } = require('../src/config'); // also reads .env
 const { openDb } = require('../src/db');
 const { loadTeam, openMarks } = require('../src/marks');
 const { createMarksServer } = require('../src/marks-web');
@@ -24,7 +24,8 @@ function readTasks() {
 
 try {
     const team = loadTeam();
-    const server = createMarksServer({ team, marks: openMarks(team), readTasks });
+    const photo = process.env.WA_GROUP_IDS ? loadPendingPhoto(loadGroupIds()) : null;
+    const server = createMarksServer({ team, marks: openMarks(team), readTasks, photo });
     server.on('error', (error) => {
         const inUse = error.code === 'EADDRINUSE';
         console.error('Error:', inUse ? `Port ${PORT} is in use. Is the page already open?` : error.message);

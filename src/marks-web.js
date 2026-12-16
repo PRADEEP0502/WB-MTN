@@ -4,10 +4,13 @@
 
 const crypto = require('crypto');
 const http = require('http');
-const { formatDuration, toIsoDate, toShortDate } = require('./parse');
+const { formatDuration, toIsoDate, toShortDate, taskMs } = require('./parse');
 const { buildPendingText } = require('./list');
 const { weekWork, openWeeks, addDays, MAX_MARK } = require('./marks');
 const { buildDashboard, RECENT_DAYS } = require('./dashboard');
+const insights = require('./insights');
+const { barChart, CHART_STYLE } = require('./charts');
+const { photoCard, PHOTO_STYLE } = require('./pending-photo');
 
 const MAX_TRIES = 5;
 const BLOCK_MS = 15 * 60000;
@@ -100,9 +103,25 @@ nav[aria-label="Week"] { display: inline-flex; gap: 4px; padding: 4px; border: 1
 nav[aria-label="Week"] a { padding: 5px 14px; border-radius: 999px; color: var(--soft); text-decoration: none; font-size: .85rem; }
 nav[aria-label="Week"] [aria-current] { background: var(--card2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
 
+/* Filters, status pills and the task page. */
+form.filters { display: grid; grid-template-columns: 2fr repeat(4, 1fr) auto; gap: 10px; align-items: end; margin: 0 0 18px; }
+form.filters button { min-height: 44px; }
+.pill { display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: .78rem; white-space: nowrap; border: 1px solid var(--line); color: var(--soft); }
+.pill.overdue, .pill.done-late { color: #ff8f8f; border-color: rgba(255, 107, 107, .45); background: rgba(255, 107, 107, .08); }
+.pill.done { color: var(--good); border-color: rgba(61, 220, 151, .4); background: rgba(61, 220, 151, .07); }
+.pill.open { color: #a9b6ff; border-color: rgba(79, 107, 255, .45); background: var(--main-soft); }
+dl.info { display: grid; grid-template-columns: max-content 1fr; gap: 10px 22px; margin: 0; }
+dl.info dt { color: var(--soft); } dl.info dd { margin: 0; }
+td a, .name-link { color: var(--text); text-decoration: none; border-bottom: 1px dotted #5a5e6e; }
+td a:hover { color: #fff; border-bottom-color: var(--main); }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 0 18px; }
+.photo-wrap { overflow-x: auto; border-radius: 12px; }
+${CHART_STYLE}
+${PHOTO_STYLE}
+
 /* Phones: the sidebar becomes a bar at the top. */
 @media (max-width: 760px) {
-  .app { grid-template-columns: minmax(0, 1fr); background: var(--bg); }
+  .app { grid-template-columns: minmax(0, 1fr); align-content: start; background: var(--bg); }
   .side { position: static; height: auto; padding: 12px 16px; border-right: 0; border-bottom: 1px solid var(--line); gap: 8px; }
   .brand { padding: 0; } .group { display: none; }
   .menu { flex-direction: row; overflow-x: auto; gap: 6px; }
@@ -111,6 +130,9 @@ nav[aria-label="Week"] [aria-current] { background: var(--card2); color: var(--t
   .top { padding: 10px 16px; } .content { padding: 18px 16px; }
   .tiles { grid-template-columns: repeat(2, 1fr); gap: 10px; } .tile b { font-size: 1.6rem; }
   .card { padding: 16px; }
+  form.filters { grid-template-columns: 1fr 1fr; } form.filters .grow, form.filters button { grid-column: 1 / -1; }
+  dl.info { grid-template-columns: 1fr; gap: 2px; } dl.info dd { margin-bottom: 10px; }
+  .photo-wrap #card { zoom: .44; }
 }
 `);
 
@@ -119,6 +141,10 @@ const ICONS = {
     marks: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
     pending: '<path d="M4 12l5 5L20 6"/><path d="M4 6h8M4 18h4" />',
     history: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    tasks: '<path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
+    machines: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+    charts: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+    photo: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 8"/>',
 };
 const icon = (name) => new Html(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`);
 const LOGO = new Html('<span class="logo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg></span>');
@@ -127,6 +153,10 @@ const LOGO = new Html('<span class="logo"><svg viewBox="0 0 24 24" width="17" he
 const page = (body, user, opts = {}) => {
     const links = [
         ['dashboard', '/dashboard', 'Dashboard'],
+        ['tasks', '/tasks', 'All tasks'],
+        ['machines', '/machines', 'Machines'],
+        ['charts', '/charts', 'Charts'],
+        ['photo', '/photo', 'Pending photo'],
         ['marks', '/', 'Marks'],
         ...(opts.tl ? [['pending', '/pending', 'Pending tasks']] : []),
         ...(user ? [['history', `/history?person=${encodeURIComponent(user)}`, 'My history']] : []),
@@ -175,7 +205,8 @@ const markForm = (person, week, old, title) => html`<form class="mark" method="p
 <button>${old ? 'Change' : 'Save'}</button></form>`;
 
 // readTasks() gives all rows of the bot's task table.
-function createMarksServer({ team, marks, readTasks, now = () => new Date() }) {
+// photo: { groupId, times } of the pending work photo, or null.
+function createMarksServer({ team, marks, readTasks, photo = null, now = () => new Date() }) {
     const sessions = new Map(); // token -> { name, until }
     const failures = new Map(); // name -> { count, until }
     const membersOf = (tl) => [...team].filter(([, p]) => p.tl === tl).map(([name]) => name);
@@ -304,6 +335,140 @@ ${shown.map((w) => {
 })}</table></div><p>${kinds.map((k) => html`Average ${k} mark: <b>${average(k)}</b> &nbsp; `)}</p>`}</section>`, user, { active: person === user ? 'history' : 'marks', title: person === user ? 'My history' : person });
     }
 
+    const peopleOf = (user) => [...membersOf(user), user];
+    const pill = (state) => html`<span class="pill ${state.replace(' ', '-')}">${state[0].toUpperCase() + state.slice(1)}</span>`;
+    const when = (iso) => {
+        if (!iso) return '-';
+        const d = new Date(iso);
+        return `${toShortDate(toIsoDate(d))} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+    const tasksLink = (params) => `/tasks?${new URLSearchParams(params)}`;
+
+    function tasksPage(user, params) {
+        const people = peopleOf(user);
+        const tasks = readTasks();
+        const f = insights.readFilters(params, people);
+        const { total, rows } = insights.findTasks(tasks, people, f, now());
+        const areas = [...new Set(tasks.filter((t) => people.includes(t.assignee)).map((t) => t.area || insights.NO_MACHINE))].sort();
+        if (f.area && !areas.includes(f.area)) areas.push(f.area);
+        const opt = (value, name, current) => html`<option value="${value}" ${value === current ? new Html('selected') : ''}>${name}</option>`;
+        const periodName = { 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', all: 'All time' };
+        return view(html`<div class="head"><div><h1>All tasks</h1><p class="soft">Search and filter. Open tasks are always shown, however old.</p></div></div>
+<form class="filters" method="get" action="/tasks">
+<label class="grow">Search<input name="q" value="${f.q}" placeholder="Task, person or machine"></label>
+<label>Person<select name="person">${opt('', 'Everybody', f.person)}${people.map((p) => opt(p, p, f.person))}</select></label>
+<label>Machine<select name="area">${opt('', 'All machines', f.area)}${areas.map((a) => opt(a, a, f.area))}</select></label>
+<label>Status<select name="status">${opt('all', 'All', f.status)}${opt('open', 'Open', f.status)}${opt('overdue', 'Overdue', f.status)}${opt('done', 'Done', f.status)}</select></label>
+<label>Given<select name="days">${insights.PERIODS.map((p) => opt(p, periodName[p], f.days))}</select></label>
+<button>Show</button></form>
+<section class="card"><h2>${total} task${total === 1 ? '' : 's'}${total > rows.length ? html` <span class="soft">(first ${rows.length} shown)</span>` : ''}</h2>
+${rows.length === 0 ? html`<p class="soft">No task matches.</p>` : html`<div class="scroll"><table>
+<tr><th>Task</th><th>Person</th><th>Machine</th><th>Given</th><th>Target</th><th>Status</th><th>Time taken</th></tr>
+${rows.map((t) => html`<tr><td><a href="/task?id=${t.id}">${t.task_text}</a></td><td style="white-space:nowrap">${t.assignee}</td><td style="white-space:nowrap">${t.area || '-'}</td>
+<td style="white-space:nowrap">${toShortDate(toIsoDate(new Date(t.assigned_at)))}</td><td style="white-space:nowrap">${toShortDate(t.due_date)}</td>
+<td>${pill(t.state)}</td><td style="white-space:nowrap">${t.state.startsWith('done') ? formatDuration(taskMs(t)) : '-'}</td></tr>`)}
+</table></div>`}</section>`, user, { active: 'tasks', title: 'All tasks' });
+    }
+
+    function taskPage(user, id) {
+        const t = readTasks().find((x) => String(x.id) === String(id) && x.status !== 'cancelled' && peopleOf(user).includes(x.assignee));
+        if (!t) return null;
+        const state = insights.stateOf(t, toIsoDate(now()));
+        const done = state.startsWith('done');
+        const row = (name, value) => html`<dt>${name}</dt><dd>${value}</dd>`;
+        return view(html`<div class="head"><div><p class="soft"><a href="/tasks">All tasks</a></p><h1>Task ${t.id}</h1></div></div>
+<section class="card"><p style="font-size:1.1rem">${t.task_text}</p><dl class="info">
+${row('Status', pill(state))}
+${row('Person', html`<a class="name-link" href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`)}
+${row('Machine', t.area ? html`<a class="name-link" href="${tasksLink({ area: t.area, days: 'all' })}">${t.area}</a>` : '-')}
+${row('Given by', t.assigned_by || '-')}
+${row('Given on', when(t.assigned_at))}
+${row('Target', toShortDate(t.due_date))}
+${row('Done on', done ? when(t.completed_at) : '-')}
+${row('Done by', done ? t.completed_by || '-' : '-')}
+${row(done ? 'Time taken' : 'Open for', `${formatDuration(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} (office hours)`)}
+${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/task/${t.todoist_task_id}">Open in Todoist</a>` : 'Not in Todoist yet')}
+</dl></section>`, user, { active: 'tasks', title: `Task ${t.id}` });
+    }
+
+    function machinesPage(user) {
+        const rows = insights.machineRows(readTasks(), peopleOf(user), now());
+        const busy = rows.filter((r) => r.name !== insights.NO_MACHINE && r.open > 0).length;
+        const late = rows.filter((r) => r.name !== insights.NO_MACHINE).reduce((s, r) => s + r.overdue, 0);
+        const link = (r, status, value) => html`<a href="${tasksLink({ area: r.name, status, days: 'all' })}">${value}</a>`;
+        return view(html`<div class="head"><div><h1>Machines</h1><p class="soft">Work on each machine and place. The machine comes from the voice message or the task text.</p></div></div>
+<div class="tiles"><div class="tile"><b>${rows.filter((r) => r.name !== insights.NO_MACHINE).length}</b>Machines with tasks</div>
+<div class="tile"><b>${busy}</b>With open work</div><div class="tile ${late ? 'alert' : ''}"><b>${late}</b>Overdue on machines</div></div>
+<section class="card"><h2>Each machine</h2>${rows.length === 0 ? html`<p class="soft">No tasks yet.</p>` : html`<div class="scroll"><table class="tight">
+<tr><th>Machine</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Done (${RECENT_DAYS} days)</th><th>Last done</th><th>Average time</th></tr>
+${rows.map((r) => html`<tr><td>${link(r, 'all', r.name)}</td><td class="n">${r.open ? link(r, 'open', r.open) : 0}</td>
+<td class="n ${r.overdue ? 'bad' : ''}">${r.overdue ? link(r, 'overdue', r.overdue) : 0}</td><td class="n">${r.doneRecent}</td>
+<td>${r.lastDone ? toShortDate(r.lastDone) : '-'}</td><td>${r.avgMs === null ? '-' : formatDuration(r.avgMs)}</td></tr>`)}
+</table></div>`}<p class="soft">Press a machine or a number to see its tasks. Average time: tasks done in the last ${RECENT_DAYS} days, office hours only.</p></section>`, user, { active: 'machines', title: 'Machines' });
+    }
+
+    function chartsPage(user) {
+        const d = insights.chartData(readTasks(), peopleOf(user), now());
+        const COLORS = { given: '#4f6bff', done: '#e76624', onTime: '#4f6bff', late: '#eb6263' };
+        const legend = (items) => html`<ul class="legend">${items.map(([color, name]) => html`<li><i style="background:${color}"></i>${name}</li>`)}</ul>`;
+        const dd = (iso) => toShortDate(iso).slice(0, 5);
+        const daily = new Html(barChart({
+            title: 'Tasks given and done each day',
+            items: d.days.map((x) => ({ label: dd(x.date), faded: x.sunday, values: x })),
+            series: [{ key: 'given', name: 'Given', color: COLORS.given }, { key: 'done', name: 'Done', color: COLORS.done }],
+        }));
+        const weekly = new Html(barChart({
+            title: 'Tasks done each week, on time and late',
+            stacked: true,
+            items: d.weeks.map((x) => ({ label: dd(x.week), values: x })),
+            series: [{ key: 'onTime', name: 'On time', color: COLORS.onTime }, { key: 'late', name: 'Late', color: COLORS.late }],
+        }));
+        const max = Math.max(1, ...d.persons.map((p) => p.done));
+        return view(html`<div class="head"><div><h1>Charts</h1><p class="soft">Point at a bar to see its numbers.</p></div></div>
+<div class="charts">
+<section class="card"><h2>Given and done, last ${d.days.length} days</h2>${legend([[COLORS.given, 'Given'], [COLORS.done, 'Done']])}${daily}
+<details class="data"><summary>Show as table</summary><div class="scroll"><table class="tight"><tr><th>Day</th><th class="n">Given</th><th class="n">Done</th></tr>
+${d.days.map((x) => html`<tr><td>${toShortDate(x.date)}${x.sunday ? ' (Sunday)' : ''}</td><td class="n">${x.given}</td><td class="n">${x.done}</td></tr>`)}</table></div></details></section>
+<section class="card"><h2>Done each week, last ${d.weeks.length} weeks</h2>${legend([[COLORS.onTime, 'On time'], [COLORS.late, 'Late']])}${weekly}
+<details class="data"><summary>Show as table</summary><div class="scroll"><table class="tight"><tr><th>Week from</th><th class="n">On time</th><th class="n">Late</th></tr>
+${d.weeks.map((x) => html`<tr><td>${toShortDate(x.week)}</td><td class="n">${x.onTime}</td><td class="n">${x.late}</td></tr>`)}</table></div></details></section>
+</div>
+<section class="card"><h2>Each person, last ${RECENT_DAYS} days</h2>${d.persons.length === 0 ? html`<p class="soft">Nothing done in these days.</p>` : html`<div class="scroll"><table class="tight">
+<tr><th>Person</th><th class="n">Done</th><th style="width:40%"></th><th class="n">On time</th><th>Average time</th></tr>
+${d.persons.map((p) => html`<tr><td>${p.person}</td><td class="n">${p.done}</td>
+<td>${new Html(`<div class="bar" title="${p.onTime} on time, ${p.done - p.onTime} late"><span class="ok" style="width:${(p.onTime / max) * 100}%"></span><span class="late" style="width:${((p.done - p.onTime) / max) * 100}%"></span></div>`)}</td>
+<td class="n">${p.onTimePct}%</td><td>${p.avgMs === null ? '-' : formatDuration(p.avgMs)}</td></tr>`)}
+</table></div><p class="soft">Blue: done on time. Red: done late. Average time counts office hours only.</p>`}</section>`, user, { active: 'charts', title: 'Charts' });
+    }
+
+    // When the next pending photo goes: the next time in the list, Monday to Saturday.
+    function nextPhoto(from) {
+        for (let day = 0; day < 8; day++) {
+            const date = new Date(from.getFullYear(), from.getMonth(), from.getDate() + day);
+            if (date.getDay() === 0) continue;
+            for (const time of [...photo.times].sort()) {
+                const [h, m] = time.split(':').map(Number);
+                const at = new Date(date.getFullYear(), date.getMonth(), date.getDate(), h, m);
+                if (at > from) return at;
+            }
+        }
+        return null;
+    }
+
+    function photoPage(user) {
+        const at = now();
+        const today = toIsoDate(at);
+        const pending = readTasks().filter((t) => t.status === 'pending' && t.due_date <= today
+            && (photo ? t.group_id === photo.groupId : peopleOf(user).includes(t.assignee)))
+            .sort((a, b) => a.id - b.id); // the same order as the bot, so the numbers are the same
+        const next = photo && nextPhoto(at);
+        const nextText = next ? `${toIsoDate(next) === today ? 'Today' : toShortDate(toIsoDate(next))} at ${when(next.toISOString()).slice(9)}` : '';
+        return view(html`<div class="head"><div><h1>Pending photo</h1>
+<p class="soft">${photo ? `The bot sends this photo to the group at ${photo.times.join(' and ')}, Monday to Saturday. Next: ${nextText}.` : 'The photo is off: PENDING_PHOTO_GROUP is empty in .env.'}</p></div></div>
+<section class="card"><h2>If it was sent now</h2><p class="soft">This page only shows the photo. It does not send anything.</p>
+<div class="photo-wrap">${new Html(photoCard(pending, at))}</div></section>`, user, { active: 'photo', title: 'Pending photo', refresh: 60 });
+    }
+
     async function readForm(req) {
         let body = '';
         for await (const chunk of req) {
@@ -357,10 +522,19 @@ ${shown.map((w) => {
             }
         }
         if (req.method === 'GET') {
-            if (!['/', '/history', '/pending', '/dashboard'].includes(url.pathname)) return send(404, page('Page not found.'));
+            const pages = ['/', '/history', '/pending', '/dashboard', '/tasks', '/task', '/machines', '/charts', '/photo'];
+            if (!pages.includes(url.pathname)) return send(404, page('Page not found.'));
             if (!user) return send(200, loginPage(names));
             if (url.pathname === '/') return send(200, homePage(user, url.searchParams.get('week')));
             if (url.pathname === '/dashboard') return send(200, dashboardPage(user));
+            if (url.pathname === '/tasks') return send(200, tasksPage(user, url.searchParams));
+            if (url.pathname === '/machines') return send(200, machinesPage(user));
+            if (url.pathname === '/charts') return send(200, chartsPage(user));
+            if (url.pathname === '/photo') return send(200, photoPage(user));
+            if (url.pathname === '/task') {
+                const one = taskPage(user, url.searchParams.get('id'));
+                return one ? send(200, one) : send(404, view('Task not found.', user));
+            }
             if (url.pathname === '/pending') {
                 const pending = pendingPage(user);
                 return pending ? send(200, pending) : send(403, view('Only a TL can open this page.', user));

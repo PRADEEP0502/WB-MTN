@@ -17,10 +17,10 @@ const tasks = [
     task('old and finished before', at(8, 9), '2026-12-09', at(9, 9)),
     task('from last week, late', at(11, 9), '2026-12-12', at(14, 9)),
     task('on time', at(14, 9), '2026-12-15', at(14, 19)),
-    task('overdue', at(14, 9), '2026-12-15'),
+    { ...task('overdue', at(14, 9), '2026-12-15'), area: '6T mechine' },
     task('open <b>', at(16, 9), '2026-12-17'),
     task('deleted', at(14, 9), '2026-12-15', null, 'cancelled'),
-];
+].map((t, i) => ({ ...t, id: i + 1 }));
 
 test('team.json mistakes are found', () => {
     assert.throws(() => parseTeam({ VT: { tl: 'X' } }), /not in the list/);
@@ -95,7 +95,9 @@ test('the web page', async (t) => {
         };
     };
 
-    assert.equal((await (await fetch(base)).text()).includes('overdue'), false);
+    const loginBody = await (await fetch(base)).text();
+    assert.equal(loginBody.includes('open &#60;b') || loginBody.includes('finished before'), false);
+    assert.match(await (await fetch(`${base}/tasks`)).text(), /Log in/);
     const vt = await logIn('VT');
     const boss = await logIn('BOSS');
     const other = await logIn('OTHER');
@@ -128,6 +130,34 @@ test('the web page', async (t) => {
     assert.match(pending, /1\. overdue \(target 15\.12\.26\)/);
     assert.equal((await vt.get('/pending'))[0], 403);
 
+    // All tasks, one task, machines, charts and the photo preview.
+    const [, all] = await boss.get('/tasks?days=all');
+    assert.match(all, /5 tasks/);
+    assert.match(all, /<a href="\/task\?id=4">overdue<\/a>/);
+    const [, found] = await boss.get('/tasks?q=OPEN&status=open');
+    assert.match(found, /1 task</);
+    assert.match(found, /open &#60;b&#62;/);
+    const [, late] = await boss.get('/tasks?status=overdue');
+    assert.match(late, /1 task</);
+    assert.match(late, /6T mechine/);
+    const [status4, one] = await boss.get('/task?id=4');
+    assert.equal(status4, 200);
+    assert.match(one, /6T mechine/);
+    assert.match(one, /pill overdue/);
+    assert.equal((await other.get('/task?id=4'))[0], 404);
+    assert.equal((await boss.get('/task?id=6'))[0], 404); // cancelled
+    const [, machines] = await boss.get('/machines');
+    assert.match(machines, /6T mechine/);
+    assert.match(machines, /No machine/);
+    const [, charts] = await boss.get('/charts');
+    assert.match(charts, /<svg class="chart"/);
+    assert.match(charts, /16\.12: Given 1, Done 0/);
+    assert.equal(charts.includes('<script'), false);
+    const [, photoPage] = await boss.get('/photo');
+    assert.match(photoPage, /PENDING_PHOTO_GROUP is empty/);
+    assert.match(photoPage, /class="no">1</);
+    assert.equal(photoPage.includes('open &#60;b'), false); // target is tomorrow
+
     // The TL sees the team on the dashboard. Others see only themselves.
     const [dashStatus, dash] = await boss.get('/dashboard');
     assert.equal(dashStatus, 200);
@@ -139,4 +169,27 @@ test('the web page', async (t) => {
     // After 5 wrong PINs even the right PIN is refused for some time.
     for (let i = 0; i < 5; i++) assert.equal((await post('/login', { name: 'RK', pin: 'bad' })).status, 401);
     assert.match(await (await post('/login', { name: 'RK', pin: pins.RK })).text(), /Too many/);
+});
+
+test('machines, task search and chart numbers', () => {
+    const insights = require('../src/insights');
+    const { niceMax } = require('../src/charts');
+    const rows = insights.machineRows(tasks, ['VT'], now);
+    assert.deepEqual(rows.map((r) => [r.name, r.open, r.overdue]), [['6T mechine', 1, 1], ['No machine', 1, 0]]);
+    const f = (q) => insights.readFilters(new URLSearchParams(q), ['VT']);
+    assert.deepEqual(f('status=bad&days=5&person=X'), { q: '', person: '', area: '', status: 'all', days: '30' });
+    const find = (q) => insights.findTasks(tasks, ['VT'], f(q), now).rows.map((t) => t.task_text);
+    assert.deepEqual(find('status=done&days=7'), ['on time', 'from last week, late']);
+    assert.deepEqual(find('status=done&days=all').length, 3);
+    assert.deepEqual(find('area=6T mechine'), ['overdue']);
+    assert.deepEqual(find('area=No machine&status=open'), ['open <b>']);
+    const d = insights.chartData(tasks, ['VT', 'RK'], now);
+    assert.equal(d.days.length, 14);
+    assert.deepEqual(d.days.at(-3), { date: '2026-12-14', sunday: false, given: 2, done: 2 });
+    assert.equal(d.days.at(-4).sunday, true);
+    assert.deepEqual(d.weeks.at(-1), { week, onTime: 1, late: 1 });
+    assert.deepEqual(d.persons.map((p) => [p.person, p.done, p.onTimePct]), [['VT', 3, 67]]);
+    assert.deepEqual(niceMax(0), { top: 4, step: 1 });
+    assert.deepEqual(niceMax(7), { top: 8, step: 2 });
+    assert.deepEqual(niceMax(37), { top: 40, step: 10 });
 });
