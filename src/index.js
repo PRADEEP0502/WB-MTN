@@ -205,7 +205,10 @@ async function main() {
     // Pending work photo at fixed times, Monday to Saturday (not Sunday).
     if (photo) {
         allowPhotoTo(photo.groupId);
-        const sendPendingPhoto = createPendingPhoto({ client, db, groupId: photo.groupId });
+        const sendPendingPhoto = createPendingPhoto({
+            client, db, groupId: photo.groupId,
+            linkPhoto: (messageId, at, tasks) => tracker.linkPhoto(photo.groupId, messageId, at, tasks),
+        });
         for (const time of photo.times) {
             const [h, m] = time.split(':').map(Number);
             cron.schedule(`${m} ${h} * * 1-6`, async () => {

@@ -31,6 +31,9 @@ const VOICE_MAX_AGE = 7 * 24 * 60 * MINUTE;
 // person is the config.json name of the sender, if the sender's number is there.
 // readVoice(voiceId, { sentAt, isReply }) is empty when voice is not set up.
 // areas() gives the machines and places from Todoist (see areas.js).
+// Only the caption check: pending-photo.js needs nothing from the tracker.
+const { isPhotoCaption } = require('./pending-photo');
+
 function createTracker({ db, todoist, people, readVoice, areas = () => [], log = console.log }) {
     const sql = {
         insert: db.prepare(`INSERT OR IGNORE INTO tasks
@@ -353,6 +356,12 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], log =
         }
     }
 
+    // Our pending photo: number n in the photo is task tasks[n-1].
+    function linkPhoto(groupId, messageId, at, tasks) {
+        sql.addList.run(groupId, messageId, '', at.toISOString());
+        tasks.forEach((t, i) => sql.addAlias.run(groupId, placeId(messageId, i), t.id));
+    }
+
     function finish(message, at, rootId, target) {
         let { tasks } = target;
         // "done" without a number below the list of everybody means only my own tasks.
@@ -374,6 +383,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], log =
             linkPendingList(message, at, pendingItems);
             return;
         }
+        if (isPhotoCaption(message.body)) return; // linked when it was sent
         const { rootId, target, direct } = resolveReply(message.groupId, message.quotedId);
         const numbers = parseDoneNumbers(message.body);
         const done = isCompletion(message.body) || numbers?.length > 0;
@@ -488,7 +498,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], log =
         }
     }
 
-    return { handle, sync, retryVoice, checkTodoist, logOverdue };
+    return { handle, sync, retryVoice, checkTodoist, logOverdue, linkPhoto };
 }
 
 module.exports = { createTracker };

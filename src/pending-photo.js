@@ -1,11 +1,12 @@
 'use strict';
 
 // Pending work photo: at fixed times (PENDING_PHOTO_TIMES) the bot sends one
-// photo of all pending work to one group (PENDING_PHOTO_GROUP). The caption is
-// the numbered pending list, so people can reply "1 done" to it as usual.
+// photo of all pending work to one group (PENDING_PHOTO_GROUP). The photo has
+// all the details; the caption is only a short note. The numbers in the photo
+// are saved when it is sent, so people can reply "1 done" to it as usual.
 
 const { MessageMedia } = require('whatsapp-web.js');
-const { numberPending, buildPendingText } = require('./list');
+const { numberPending } = require('./list');
 const { toIsoDate, toShortDate } = require('./parse');
 const { sendGroupPhoto } = require('./read-only');
 
@@ -88,7 +89,28 @@ async function renderPng(browser, html) {
     }
 }
 
-function createPendingPhoto({ client, db, groupId, now = () => new Date(), log = console.log }) {
+const PHOTO_TITLE = 'Pending work';
+
+// Short note under the photo: count, who is late, how to reply.
+function photoCaption(tasks, now) {
+    const today = toIsoDate(now);
+    const head = `*${PHOTO_TITLE} ${toShortDate(today)} · ${timeLabel(now)}*`;
+    if (tasks.length === 0) return `${head}\nAll work is done. Nothing is pending.`;
+    const late = numberPending(tasks)
+        .map(({ name, tasks: own }) => [name, own.filter((t) => t.due_date < today).length])
+        .filter(([, n]) => n > 0);
+    const lateCount = late.reduce((sum, [, n]) => sum + n, 0);
+    const lines = [head, `${tasks.length} pending${lateCount ? ` · ${lateCount} late` : ''}`];
+    if (late.length) lines.push(`Late: ${late.map(([name, n]) => `${name} ${n}`).join(', ')}`);
+    lines.push('Finished? Reply to this photo with the number, for example: 1 done');
+    return lines.join('\n');
+}
+
+// True for the caption of our own photo, so it is not read as a task.
+const isPhotoCaption = (body) => new RegExp(String.raw`^\*?${PHOTO_TITLE} \d\d\.\d\d\.\d\d`).test(body.trim());
+
+// linkPhoto(messageId, numbered tasks) is called after sending, so "1 done" works.
+function createPendingPhoto({ client, db, groupId, linkPhoto, now = () => new Date(), log = console.log }) {
     const pendingSql = db.prepare(`SELECT * FROM tasks WHERE group_id = ? AND status = 'pending'
         AND due_date <= ? ORDER BY id`);
 
@@ -97,10 +119,12 @@ function createPendingPhoto({ client, db, groupId, now = () => new Date(), log =
         const today = toIsoDate(at);
         const tasks = pendingSql.all(groupId, today);
         const png = await renderPng(client.pupBrowser, buildPendingHtml(tasks, at));
-        const caption = tasks.length ? buildPendingText(tasks, today) : `All work is done ${toShortDate(today)}`;
-        await sendGroupPhoto(client, groupId, new MessageMedia('image/png', png.toString('base64'), 'pending.png'), caption);
+        const media = new MessageMedia('image/png', png.toString('base64'), 'pending.png');
+        const sent = await sendGroupPhoto(client, groupId, media, photoCaption(tasks, at));
+        const numbered = numberPending(tasks).flatMap((p) => p.tasks);
+        if (sent?.id?.id && numbered.length) linkPhoto(sent.id.id, at, numbered);
         log(`[Photo] Pending work photo sent: ${tasks.length} task(s).`);
     };
 }
 
-module.exports = { buildPendingHtml, photoCard, PHOTO_STYLE, createPendingPhoto };
+module.exports = { buildPendingHtml, photoCard, photoCaption, isPhotoCaption, PHOTO_STYLE, createPendingPhoto };

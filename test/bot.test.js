@@ -523,3 +523,16 @@ test('SENDER_NAMES shows a WhatsApp name as another name', () => {
         else process.env.SENDER_NAMES = old;
     }
 });
+
+test('pending photo: caption is not a task, "2 done" reply closes task 2 of the photo', async () => {
+    const { db, tracker, msg } = setup();
+    await tracker.handle(msg('m1', '@VT get key by 08.12.26'));
+    await tracker.handle(msg('m2', '@VT oil check by 08.12.26'));
+    const tasks = db.prepare('SELECT * FROM tasks ORDER BY id').all();
+    tracker.linkPhoto('g', 'p1', new Date(), tasks);
+    await tracker.handle(msg('p1', '*Pending work 08.12.26 · 7:00 PM*\n2 pending\nFinished? Reply to this photo with the number, for example: 1 done', 1));
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 2);
+    await tracker.handle(msg('r1', '2 done', 2, 'p1'));
+    assert.deepEqual(db.prepare('SELECT task_text, status FROM tasks ORDER BY id').all().map((t) => [t.task_text, t.status]),
+        [['get key', 'pending'], ['oil check', 'completed']]);
+});

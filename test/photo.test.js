@@ -58,3 +58,20 @@ test('read-only guard: only a PNG photo to the allowed group', async () => {
     await sendGroupPhoto(client, 'x@g.us', png, 'c');
     assert.ok(sent.length >= 1);
 });
+
+test('pending photo caption is a short note', () => {
+    const { photoCaption, isPhotoCaption } = require('../src/pending-photo');
+    const now = new Date(2026, 11, 16, 19, 0);
+    const tasks = [
+        { assignee: 'VT', task_text: 'Change gasket', due_date: '2026-12-14' },
+        { assignee: 'Arun', task_text: 'Clean filter', due_date: '2026-12-16' },
+        { assignee: 'VT', task_text: 'Oil check', due_date: '2026-12-15' },
+    ];
+    const caption = photoCaption(tasks, now);
+    assert.equal(caption, '*Pending work 16.12.26 · 7:00 PM*\n3 pending · 2 late\nLate: VT 2\n'
+        + 'Finished? Reply to this photo with the number, for example: 1 done');
+    assert.ok(!caption.includes('Clean filter'));
+    assert.ok(isPhotoCaption(caption));
+    assert.ok(!isPhotoCaption('@VT pending work 16.12.26'));
+    assert.match(photoCaption([], now), /Nothing is pending/);
+});
