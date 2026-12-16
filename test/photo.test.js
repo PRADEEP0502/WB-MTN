@@ -19,11 +19,13 @@ test('pending photo: numbers match the caption, text is escaped', () => {
     ];
     const html = buildPendingHtml(tasks, now);
     assert.match(html, /16\.12\.26 · 7:00 PM/);
-    assert.match(html, /<b>3<\/b>pending · <span class="late">1 late<\/span>/);
+    assert.match(html, /Maintenance Pending Works/);
+    assert.match(html, /<b>3<\/b><span>Pending<\/span><\/div><div class="stat late"><b>1<\/b>/);
+    assert.match(html, /<img class="logo" src="data:image\/png;base64,/);
     assert.match(html, /Change &lt;gasket&gt;/);
     assert.match(html, /Late 2 days/);
     // Arun comes first (sorted), so VT's tasks are 2 and 3, as in the caption.
-    assert.match(html, /<span class="no">2<\/span><div class="text">Change &lt;gasket&gt;/);
+    assert.match(html, /<td class="no">2<\/td><td>Change &lt;gasket&gt;<\/td><td class="mc">V3 machine<\/td>/);
     const items = parsePendingText(buildPendingText(tasks, '2026-12-16'));
     assert.deepEqual(items.map((i) => [i.number, i.text]), [[1, 'Clean filter'], [2, 'Change <gasket>'], [3, 'Oil check']]);
     assert.match(buildPendingHtml([], now), /Nothing is pending/);
@@ -68,7 +70,7 @@ test('pending photo caption is a short note', () => {
         { assignee: 'VT', task_text: 'Oil check', due_date: '2026-12-15' },
     ];
     const caption = photoCaption(tasks, now);
-    assert.equal(caption, '*Pending work 16.12.26 · 7:00 PM*\n3 pending · 2 late\nLate: VT 2\n'
+    assert.equal(caption, '*Maintenance pending works 16.12.26 · 7:00 PM*\n3 pending · 2 late\nLate: VT 2\n'
         + 'Finished? Reply to this photo with the number, for example: 1 done');
     assert.ok(!caption.includes('Clean filter'));
     assert.ok(isPhotoCaption(caption));

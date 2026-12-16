@@ -5,6 +5,8 @@
 // all the details; the caption is only a short note. The numbers in the photo
 // are saved when it is sent, so people can reply "1 done" to it as usual.
 
+const fs = require('fs');
+const path = require('path');
 const { MessageMedia } = require('whatsapp-web.js');
 const { numberPending } = require('./list');
 const { toIsoDate, toShortDate } = require('./parse');
@@ -21,31 +23,57 @@ function timeLabel(date) {
     return `${h % 12 || 12}:${m} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
-// Every rule is inside #card, so the web page can show the same card.
+// Company logo at the top of the report. Optional: no file, no logo.
+const LOGO_FILE = path.join(__dirname, '..', 'assets', 'logo.png');
+let logoCache;
+function logoSrc() {
+    if (logoCache === undefined) {
+        logoCache = fs.existsSync(LOGO_FILE) ? `data:image/png;base64,${fs.readFileSync(LOGO_FILE).toString('base64')}`: '';
+    }
+    return logoCache;
+}
+
+// A white report in the logo's colours (black and red). Every rule is inside
+// #card, so the web page can show the same card.
 const PHOTO_STYLE = `
 #card, #card * { box-sizing: border-box; margin: 0; }
-#card { width: 720px; padding: 28px; font-family: "Segoe UI", Arial, sans-serif; color: #e8e9ee; line-height: normal;
-        background: radial-gradient(circle at 0 0, #1b2250 0, #0b0c10 55%); }
-#card .ptop { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 18px; }
-#card h1 { font-size: 28px; font-weight: 700; }
-#card .sub { color: #9a9cab; font-size: 16px; margin-top: 4px; }
-#card .count { text-align: right; font-size: 15px; color: #9a9cab; }
-#card .count b { display: block; font-size: 34px; color: #fff; }
-#card .count .late { color: #ff6b6b; }
-#card .person { background: #14151b; border: 1px solid #23252f; border-radius: 16px; padding: 14px 18px; margin-top: 12px; }
-#card h2 { font-size: 19px; color: #8fa2ff; margin-bottom: 6px; }
-#card .row { display: flex; gap: 12px; padding: 8px 0; border-top: 1px solid #23252f; font-size: 17px; line-height: 1.35; }
-#card .row:first-of-type { border-top: 0; }
-#card .no { min-width: 30px; height: 30px; border-radius: 9px; background: #4f6bff; color: #fff; font-weight: 700;
-      display: flex; align-items: center; justify-content: center; font-size: 15px; }
-#card .text { flex: 1; }
-#card .area { color: #9a9cab; font-size: 14px; }
-#card .tag { align-self: center; white-space: nowrap; font-size: 13px; padding: 3px 9px; border-radius: 99px; }
-#card .tag.late { background: #3a1518; color: #ff8585; }
-#card .tag.today { background: #1d2550; color: #a9b6ff; }
-#card .done { text-align: center; font-size: 22px; padding: 40px 0; color: #7ee2a8; }
-#card .foot { color: #9a9cab; font-size: 14px; margin-top: 16px; }
+#card { width: 760px; padding: 30px 32px 24px; background: #fff; color: #1a1a1a; line-height: normal;
+        font-family: "Segoe UI", Arial, sans-serif; border-top: 8px solid #e10600; }
+#card .ptop { display: flex; align-items: center; gap: 18px; padding-bottom: 16px; border-bottom: 2px solid #1a1a1a; }
+#card .logo { width: 84px; height: 84px; flex: none; }
+#card .company { font-size: 13px; letter-spacing: 3px; color: #e10600; font-weight: 700; }
+#card h1 { font-size: 27px; white-space: nowrap; font-weight: 800; color: #111; margin-top: 2px; }
+#card .sub { color: #555; font-size: 15px; margin-top: 4px; }
+#card .head-text { flex: 1; }
+#card .stats { display: flex; gap: 10px; }
+#card .stat { min-width: 84px; text-align: center; border: 1.5px solid #d9d9d9; border-radius: 10px; padding: 8px 10px; }
+#card .stat b { display: block; font-size: 30px; font-weight: 800; color: #111; }
+#card .stat span { font-size: 12px; color: #555; text-transform: uppercase; letter-spacing: 1px; }
+#card .stat.late { border-color: #e10600; background: #fff3f2; }
+#card .stat.late b { color: #e10600; }
+#card table { width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 16px; }
+#card th { background: #1a1a1a; color: #fff; font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+           text-align: left; padding: 9px 10px; }
+#card th:first-child { border-radius: 6px 0 0 0; } #card th:last-child { border-radius: 0 6px 0 0; }
+#card td { padding: 9px 10px; border-bottom: 1px solid #e6e6e6; vertical-align: top; }
+#card tr.person td { background: #f3f3f3; font-weight: 700; font-size: 15px; color: #111; border-bottom: 1.5px solid #cfcfcf; }
+#card tr.person td span { color: #777; font-weight: 400; }
+#card td.no { width: 44px; font-weight: 800; color: #e10600; font-size: 17px; }
+#card td.mc { width: 150px; color: #333; }
+#card td.mc.none { color: #aaa; }
+#card td.due { width: 96px; white-space: nowrap; color: #333; }
+#card td.st { width: 108px; }
+#card .tag { display: inline-block; white-space: nowrap; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; }
+#card .tag.late { background: #e10600; color: #fff; }
+#card .tag.today { background: #e8e8e8; color: #333; }
+#card .done { text-align: center; font-size: 22px; padding: 44px 0; color: #1a7f37; font-weight: 700; }
+#card .foot { display: flex; justify-content: space-between; color: #666; font-size: 13px; margin-top: 16px;
+              padding-top: 10px; border-top: 1px solid #e6e6e6; }
+#card .foot b { color: #e10600; }
 `;
+
+// Todoist has "6T mechine"; the report shows "6T machine".
+const areaLabel = (area) => area.replace(/\bmechine\b/gi, 'machine');
 
 // The card only: <div id="card">...</div>. tasks: pending tasks with
 // { assignee, task_text, due_date, area }. now is a Date.
@@ -53,22 +81,31 @@ function photoCard(tasks, now) {
     const today = toIsoDate(now);
     const late = tasks.filter((t) => t.due_date < today).length;
     const daysLate = (t) => Math.round((new Date(`${today}T00:00`) - new Date(`${t.due_date}T00:00`)) / DAY);
-    const tag = (t) => {
+    const status = (t) => {
         if (t.due_date >= today) return '<span class="tag today">Today</span>';
         const d = daysLate(t);
         return `<span class="tag late">Late ${d} day${d === 1 ? '' : 's'}</span>`;
     };
-    const people = numberPending(tasks)
-        .map(({ name, tasks: own }) => `<div class="person"><h2>${esc(name)} · ${own.length}</h2>
-${own.map((t) => `<div class="row"><span class="no">${t.number}</span><div class="text">${esc(t.task_text)}${
-            t.area ? `<div class="area">${esc(t.area)}</div>` : ''}</div>${tag(t)}</div>`).join('\n')}</div>`)
+    const rows = numberPending(tasks)
+        .map(({ name, tasks: own }) => [
+            `<tr class="person"><td colspan="5">${esc(name)} <span>· ${own.length} work${own.length === 1 ? '' : 's'}</span></td></tr>`,
+            ...own.map((t) => `<tr><td class="no">${t.number}</td><td>${esc(t.task_text)}</td>`
+                + `<td class="mc${t.area ? '' : ' none'}">${t.area ? esc(areaLabel(t.area)) : '—'}</td>`
+                + `<td class="due">${toShortDate(t.due_date)}</td><td class="st">${status(t)}</td></tr>`),
+        ].join('\n'))
         .join('\n');
-    const body = tasks.length === 0 ? '<div class="done">All work is done. Nothing is pending.</div>' : people;
+    const body = tasks.length === 0
+        ? '<div class="done">All maintenance work is done. Nothing is pending.</div>'
+        : `<table><thead><tr><th>No</th><th>Work</th><th>Machine / Area</th><th>Target</th><th>Status</th></tr></thead>
+<tbody>${rows}</tbody></table>`;
+    const logo = logoSrc() ? `<img class="logo" src="${logoSrc()}" alt="">` : '';
     return `<div id="card">
-<div class="ptop"><div><h1>Pending work</h1><div class="sub">${toShortDate(today)} · ${timeLabel(now)}</div></div>
-<div class="count"><b>${tasks.length}</b>pending${late ? ` · <span class="late">${late} late</span>` : ''}</div></div>
+<div class="ptop">${logo}<div class="head-text"><div class="company">JUNIOR PROCESSING MILL</div>
+<h1>Maintenance Pending Works</h1><div class="sub">${toShortDate(today)} · ${timeLabel(now)}</div></div>
+<div class="stats"><div class="stat"><b>${tasks.length}</b><span>Pending</span></div>${
+    late ? `<div class="stat late"><b>${late}</b><span>Late</span></div>` : ''}</div></div>
 ${body}
-<div class="foot">Finished? Reply to this photo with the number, for example: 1 done</div>
+<div class="foot"><span>Finished? Reply to this photo with the number, for example: <b>1 done</b></span><span>Maintenance team</span></div>
 </div>`;
 }
 
@@ -80,7 +117,7 @@ const buildPendingHtml = (tasks, now) => `<!DOCTYPE html><html><head><meta chars
 async function renderPng(browser, html) {
     const page = await browser.newPage();
     try {
-        await page.setViewport({ width: 720, height: 400, deviceScaleFactor: 2 });
+        await page.setViewport({ width: 760, height: 400, deviceScaleFactor: 2 });
         await page.setContent(html, { waitUntil: 'load' });
         const card = await page.$('#card');
         return Buffer.from(await card.screenshot({ type: 'png' }));
@@ -89,7 +126,7 @@ async function renderPng(browser, html) {
     }
 }
 
-const PHOTO_TITLE = 'Pending work';
+const PHOTO_TITLE = 'Maintenance pending works';
 
 // Short note under the photo: count, who is late, how to reply.
 function photoCaption(tasks, now) {
@@ -107,7 +144,8 @@ function photoCaption(tasks, now) {
 }
 
 // True for the caption of our own photo, so it is not read as a task.
-const isPhotoCaption = (body) => new RegExp(String.raw`^\*?${PHOTO_TITLE} \d\d\.\d\d\.\d\d`).test(body.trim());
+// "Pending work" was the title of the first photos.
+const isPhotoCaption = (body) => /^\*?(?:Maintenance pending works|Pending work) \d\d\.\d\d\.\d\d/.test(body.trim());
 
 // linkPhoto(messageId, numbered tasks) is called after sending, so "1 done" works.
 function createPendingPhoto({ client, db, groupId, linkPhoto, now = () => new Date(), log = console.log }) {
