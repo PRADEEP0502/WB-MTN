@@ -155,7 +155,18 @@ async function main() {
             console.log(`WhatsApp page stopped working (${reason}). Starting it again...`);
             ready = false;
             await closeClient(client);
-            await startClient(client);
+            // Chrome can need a few seconds to let go of the login folder.
+            for (let attempt = 1; ; attempt++) {
+                try {
+                    await startClient(client);
+                    break;
+                } catch (error) {
+                    if (attempt >= 3 || !/already running/i.test(error?.message)) throw error;
+                    console.log(`Old browser is still closing. Trying again (${attempt + 1}/3)...`);
+                    await closeClient(client);
+                    await new Promise((resolve) => setTimeout(resolve, 5000));
+                }
+            }
             ready = true;
             console.log('WhatsApp is working again.');
             enqueue(catchUp);

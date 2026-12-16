@@ -1,5 +1,6 @@
 'use strict';
 
+const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const qrcode = require('qrcode-terminal');
@@ -40,8 +41,18 @@ async function closeClient(client, limitMs = 8000) {
     const closing = client.destroy().then(() => current?.close());
     await Promise.race([closing.catch(() => {}), limit]);
     clearTimeout(timer);
+    // Chrome keeps the login folder locked until all its processes are gone, so
+    // a new Chrome cannot start before that. Kill the whole tree and wait.
     const chrome = current?.process();
-    if (chrome && chrome.exitCode === null && !chrome.killed) chrome.kill('SIGKILL');
+    if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
+        const exited = new Promise((resolve) => chrome.once('exit', resolve));
+        if (process.platform === 'win32') {
+            spawnSync('taskkill', ['/PID', String(chrome.pid), '/T', '/F'], { stdio: 'ignore' });
+        } else {
+            chrome.kill('SIGKILL');
+        }
+        await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 10000))]);
+    }
     browser = null;
     client.pupBrowser = null;
     client.pupPage = null;
