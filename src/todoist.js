@@ -1,0 +1,65 @@
+'use strict';
+
+const BASE_URL = 'https://api.todoist.com/api/v1';
+
+class TodoistError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
+
+function createTodoist(token) {
+    async function request(method, path, body) {
+        const response = await fetch(BASE_URL + path, {
+            method,
+            headers: {
+                Authorization: `Bearer ${token}`,
+                ...(body && { 'Content-Type': 'application/json' }),
+            },
+            body: body && JSON.stringify(body),
+            signal: AbortSignal.timeout(20000),
+        });
+        const text = await response.text();
+        if (!response.ok) {
+            const hint = response.status === 401 ? ' (check TODOIST_API_TOKEN in .env)' : '';
+            throw new TodoistError(
+                response.status,
+                `Todoist error ${response.status}${hint}: ${text.slice(0, 200)}`,
+            );
+        }
+        return text ? JSON.parse(text) : null;
+    }
+
+    async function listAll(path) {
+        const items = [];
+        let cursor = null;
+        do {
+            const query = cursor ? `${path.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}` : '';
+            const page = await request('GET', path + query);
+            items.push(...page.results);
+            cursor = page.next_cursor;
+        } while (cursor);
+        return items;
+    }
+
+    return {
+        listProjects: () => listAll('/projects'),
+        listSections: () => listAll('/sections'),
+        listTasks: (projectId) => listAll(`/tasks?project_id=${encodeURIComponent(projectId)}`),
+        // With parentId the task becomes a sub-task, in the parent's section.
+        createTask: ({ title, description, sectionId, parentId, dueDate, label }) =>
+            request('POST', '/tasks', {
+                content: title,
+                description,
+                ...(parentId ? { parent_id: parentId } : { section_id: sectionId }),
+                due_date: dueDate,
+                labels: [label.replace(/\s+/g, '_')], // Todoist labels have no spaces
+            }),
+        getTask: (taskId) => request('GET', `/tasks/${encodeURIComponent(taskId)}`),
+        addComment: (taskId, content) => request('POST', '/comments', { task_id: taskId, content }),
+        closeTask: (taskId) => request('POST', `/tasks/${encodeURIComponent(taskId)}/close`),
+    };
+}
+
+module.exports = { createTodoist };

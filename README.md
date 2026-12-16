@@ -1,0 +1,271 @@
+# WhatsApp Task Tracker
+
+This bot reads task messages (text and voice) from your WhatsApp groups and adds them to Todoist.
+It sends only one thing: a photo of the pending work, to one group, at fixed times (see "Pending work photo").
+All other sending functions are blocked in `src/read-only.js`.
+
+## What you need
+
+- Node.js 20 or newer
+- A phone with WhatsApp
+- A Todoist account
+- For voice messages: a Google Gemini API key
+
+## Setup (one time)
+
+Open a terminal in this folder.
+
+1. Install the packages:
+
+   ```
+   npm install
+   ```
+
+2. Make your settings files (skip a file if you already have it):
+
+   ```
+   copy .env.example .env
+   copy config.example.json config.json
+   ```
+
+3. Find your group IDs:
+
+   ```
+   npm run groups
+   ```
+
+   Scan the QR code: WhatsApp > Settings > Linked devices > Link a device. You scan only once.
+   Put the IDs in `.env`, with commas between them:
+
+   ```
+   WA_GROUP_IDS=120363012345678901@g.us,120363098765432109@g.us
+   ```
+
+4. In Todoist, open Settings > Integrations > Developer and copy the API token. Put it in `.env`:
+
+   ```
+   TODOIST_API_TOKEN=your_token
+   ```
+
+5. In Todoist, choose the section for the tasks (one for all people, or one for each person). Then find the section IDs:
+
+   ```
+   npm run sections
+   ```
+
+6. Put each person in `config.json`:
+
+   ```json
+   {
+     "VT": { "section": "section_id_here", "phone": "919800000000" },
+     "RK": "section_id_here"
+   }
+   ```
+
+   - Many people can use the same section. Each Todoist task gets the person's name as a label.
+   - The name is what people type after `@`. Capital or small letters are both fine.
+   - Add `spoken` for voice messages: the names people say, for example `"spoken": ["Venkat", "Venkat sir"]`.
+   - Add `emp_code` (PMI employee code) if the person's tasks must go into `data/pmi-tasks.json`.
+   - Add `phone` (with country code) if people pick the person from WhatsApp's `@` list. WhatsApp then sends a number, not the name.
+
+7. For voice messages, make a key at https://aistudio.google.com/apikey and put it in `.env`:
+
+   ```
+   GEMINI_API_KEY=your_key
+   ```
+
+   Turn on billing for this key. The free plan allows only about 20 voice messages a day. Also, on the free plan, Google may use your voice messages to improve its products, and people may listen to them.
+   Without a key, the bot reads only text messages.
+
+## Run the bot
+
+```
+npm start
+```
+
+Keep the terminal open. Press Ctrl+C to stop.
+
+If the bot was off for some time, it reads the missed messages when it starts again (up to the last 300 in each group). It does not import messages from before the first start.
+
+## How to write a task
+
+```
+@VT Get AO mam cabin key from JMD sir by 08.12.26
+```
+
+| You write | Target date |
+| --- | --- |
+| `by 08.12.26` or `by 08/12/2026` | that date |
+| `by today` | same day |
+| `by tomorrow` | next day |
+| nothing | next day |
+
+The Todoist title looks like this: `07.12.26, Get AO mam cabin key from JMD sir, 08.12.26`
+
+If you tag two people in one message, each person gets a task.
+
+## Morning work list
+
+A team member writes the work of the day in the group, in one message:
+
+```
+1. V3 filter clean
+2. AIIMS gasket change
+3. Report
+```
+
+- Each line becomes one task for the person who sent it. The target is the same day.
+- The bot knows the person by the `phone` in `config.json`. If the phone is missing, the terminal shows the number and the list is ignored.
+- To complete: reply to the list with `1 done` or `1,3 done`. Only `done` completes the whole list. `1 done` also works without a reply, for the list of the same day.
+- If a pending task is written again the next day, it stays the same task, so the time is counted from the first day.
+- A leader can give a list too: write `@VT` in the first line and the list below it.
+
+In the evening, the TL opens the marks page (see below) and presses **Send today's pending tasks to the group**. WhatsApp opens with the list, and the TL sends it. The bot does not send it. People can reply to that message with `1 done`.
+
+## Voice messages
+
+Record a normal WhatsApp voice message in Tamil, English or both. Say the name, the work and the date:
+
+> "VT, filter clean pannidu, naalaikulla"
+
+- The bot makes the Todoist task in English. The spoken words are in the task description, so you can check them.
+- If no date is spoken, the target is the next day.
+- If no known name is spoken, the bot waits. **Reply to the voice message** with `@VT` (or `@VT by 08.12.26`) and it makes the task. You can also send only `@VT` as the next message, within 5 minutes. The terminal shows the waiting messages every hour.
+- One voice message can have many tasks.
+- If a place or machine name comes out wrong, add it to `VOICE_WORDS` in `.env` and start the bot again.
+- To complete a task, you can also reply to the task message with a voice message like "mudinjiduchu".
+- If the bot understood it wrong, delete the task in Todoist and type it as a text message. Deleted tasks are not counted.
+- Only recorded voice messages are read, not songs or other audio files.
+
+## How to complete a task
+
+**Reply to the task message** (quote it) with one of these words:
+
+done, completed, finished, ok done, mudinjiduchu, mudichitten
+
+The bot closes the Todoist task and adds a comment like "Completed in 1 days 3 hrs 20 mins".
+
+- You can also reply to an answer below the task, for example to the `@VT` under a voice message.
+- A normal message "done" without quoting does nothing.
+- "not done", "done?" and "will be completed tomorrow" do not close the task.
+- If the message had two people or many tasks, one "done" closes all of them.
+- You can also complete the task in Todoist. The bot sees it within one hour. If you delete a task there, it is not counted.
+
+## Pending work photo
+
+At 7:00 am and 7:00 pm, Monday to Saturday, the bot sends a photo of all pending work to one group.
+The photo shows each person's tasks with a number, and "Late" for tasks after their target date.
+The message also has the same list as text. Reply to it with the number, for example `1 done`, to complete a task.
+
+Set it in `.env`:
+
+```
+PENDING_PHOTO_GROUP=<group ID, also in WA_GROUP_IDS>
+PENDING_PHOTO_TIMES=07:00,19:00
+```
+
+Leave `PENDING_PHOTO_GROUP` empty to stop the photo. If the PC is off at that time, that photo is not sent later.
+
+## Reminders and report
+
+- Reminders come from Todoist and from the pending work photo.
+- Every hour, the bot shows overdue tasks in the terminal.
+- To see the report for each person, and the time taken for each completed task:
+
+  ```
+  npm run report
+  ```
+
+## Performance marks
+
+A small web page for weekly marks. It is separate from the PMI software.
+
+- The team member (TM) gives one mark from 1 to 10 for their own work.
+- The team leader (TL) gives one mark from 1 to 10 for each team member.
+- The page shows the week's tasks next to the marks. People give the marks, never the bot.
+
+Setup:
+
+1. Write each person and their TL in `team.json`. The name of a team member must be the same as in `config.json`. A person without a TL has `{}`.
+
+   ```json
+   {
+     "VT": { "tl": "PRADEEP" },
+     "PRADEEP": {}
+   }
+   ```
+
+2. Make a PIN for each person and give it only to them. Run it again if somebody forgets the PIN.
+
+   ```
+   npm run pin -- VT
+   ```
+
+3. Open the page in a second terminal, next to the bot:
+
+   ```
+   npm run marks
+   ```
+
+   Then open http://localhost:3000 on this computer.
+
+Rules:
+
+- Marks can be given for this week and last week. Older weeks are closed.
+- A TM cannot change their mark after the TL gave one.
+- The TL sees both marks. The TM sees only their own mark.
+- Every change is kept in `data/marks.db`. Make a copy of this file sometimes.
+
+### Dashboard
+
+After logging in, press **Dashboard** (or open http://localhost:3000/dashboard). It shows:
+
+- Open tasks, overdue tasks, tasks with a target today, and tasks done today and this week.
+- For each person: open, overdue, done this week, how many were done on time and the average time (last 30 days).
+- The lists of overdue tasks, tasks with a target today, and tasks done today with the time they took.
+
+A TL sees their team. A TM sees only their own tasks. The page updates itself every minute.
+
+To open the page from phones on the office Wi-Fi, put `MARKS_HOST=0.0.0.0` in `.env` and start it again. The page has no encryption (http), so use it only on a Wi-Fi that you trust, never on the internet.
+
+## Time taken
+
+The time from the task message to the "done" reply counts **office hours only: 8 am to 8 pm, Monday to Saturday**. Sunday does not count. A task given at 7 pm and done at 9 am the next day took 2 hours. Change the hours with `OFFICE_HOURS=08:00-20:00` in `.env`.
+
+## Machines and places
+
+In the Todoist project set in `TODOIST_AREA_PROJECT` (.env), every header task like `* **24.07.26,6T mechine**` or `* **STENTER -1**` is a machine or place. The bot reads this list when it starts and every hour, so a new machine only needs a new header task in Todoist.
+
+- In a voice message, say the machine: "RK, 6T machine filter clean pannunga". The task becomes a sub-task under **6T mechine**, with the person's label.
+- In a text message, write it: `@VT stenter 1 chain oil`. In text, only names with a number (6T, V3, STENTER -1, SLIT OPEN-2) or with two words (OIL BOILER, SOFT FLOW FLOOR) are found. Words like "dryer" or "cleaning" are found only in voice messages.
+- No machine said: the task goes to the person's section, as before.
+
+## Good to know
+
+- If Todoist is not reachable, tasks are saved and tried again every 5 minutes.
+- If someone edits a WhatsApp message later, the task does not change.
+- If Gemini is not reachable, voice messages are saved and tried again for 7 days.
+- The computer must stay awake. While it sleeps, the bot does nothing.
+- Dates use the time zone of this computer.
+
+## Problems
+
+- **QR code looks broken:** make the terminal window bigger and wait for the next code.
+- **No groups, or some are missing:** wait a minute and run `npm run groups` again.
+- **"The browser is already running":** the bot or a helper is already open. Close it first. `npm run groups` and `npm start` cannot run together.
+- **"Tagged number ... is not in config.json":** add that number as `phone` for the person.
+- **You want to log out:** on your phone, go to Linked devices and remove this device. Then delete the `.wwebjs_auth` folder.
+
+## Keep these private
+
+- `.env` has your Todoist token and Gemini key.
+- Voice messages from the groups in `.env`, and the names in `config.json`, are sent to Google Gemini. Tell the group about it.
+- `.wwebjs_auth` has your WhatsApp login. Anyone who has this folder can read your chats.
+- `data/tasks.db` has your task messages.
+
+WhatsApp does not officially support bots like this one. There is a small risk that WhatsApp limits the account. Sending makes the risk a little higher, so the bot sends only two photos a day.
+
+## For developers
+
+- `npm test` runs the tests.
+- The database uses `node-sqlite3-wasm`, not `better-sqlite3`, because Windows blocked the native file of `better-sqlite3` on the first computer. The `.db` file format is the same.

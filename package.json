@@ -1,0 +1,27 @@
+{
+  "name": "wa-task-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Read-only WhatsApp group task tracker (WhatsApp -> Todoist + SQLite)",
+  "main": "src/index.js",
+  "scripts": {
+    "groups": "node scripts/list-groups.js",
+    "start": "node src/index.js",
+    "sections": "node scripts/list-sections.js",
+    "report": "node scripts/report.js",
+    "test": "node --test test/",
+    "marks": "node scripts/marks.js",
+    "pin": "node scripts/pin.js"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "node-cron": "^4.6.0",
+    "node-sqlite3-wasm": "^0.8.62",
+    "qrcode-terminal": "^0.12.0",
+    "whatsapp-web.js": "^1.34.8",
+    "puppeteer": "^24.38.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

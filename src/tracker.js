@@ -1,0 +1,494 @@
+'use strict';
+
+const {
+    parseTask,
+    isCompletion,
+    formatDuration,
+    taskMs,
+    buildTitle,
+    toIsoDate,
+    toShortDate,
+    nextDay,
+    extractDueDate,
+    tidy,
+} = require('./parse');
+const {
+    parseList,
+    parseDoneNumbers,
+    finishedTasks,
+    splitStatus,
+    normalize,
+    parsePendingText,
+} = require('./list');
+const { areaByName, findArea } = require('./areas');
+
+const MINUTE = 60000;
+const NAME_AFTER_VOICE = 5 * MINUTE;
+const VOICE_MAX_AGE = 7 * 24 * 60 * MINUTE;
+
+// The main logic. It receives plain message objects, so it can be tested
+// without WhatsApp: { id, groupId, timestamp, body, sender, quotedId, mentions, voiceId }
+// person is the config.json name of the sender, if the sender's number is there.
+// readVoice(voiceId, { sentAt, isReply }) is empty when voice is not set up.
+// areas() gives the machines and places from Todoist (see areas.js).
+function createTracker({ db, todoist, people, readVoice, areas = () => [], log = console.log }) {
+    const sql = {
+        insert: db.prepare(`INSERT OR IGNORE INTO tasks
+            (wa_msg_id, group_id, assignee, task_text, assigned_at, due_date, assigned_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?)`),
+        // One message can have many tasks. They are saved as "id", "id#1", "id#2".
+        byMessage: db.prepare(`SELECT t.*, t.wa_msg_id AS place FROM tasks t
+            WHERE t.group_id = ? AND (t.wa_msg_id = ? OR t.wa_msg_id LIKE ? || '#%')
+            UNION ALL
+            SELECT t.*, a.wa_msg_id AS place FROM aliases a JOIN tasks t ON t.id = a.task_id
+            WHERE a.group_id = ? AND (a.wa_msg_id = ? OR a.wa_msg_id LIKE ? || '#%')`),
+        pendingOf: db.prepare(`SELECT * FROM tasks
+            WHERE group_id = ? AND assignee = ? AND status = 'pending' ORDER BY id`),
+        addAlias: db.prepare(`INSERT OR IGNORE INTO aliases (group_id, wa_msg_id, task_id)
+            VALUES (?, ?, ?)`),
+        addList: db.prepare(`INSERT OR IGNORE INTO lists (group_id, wa_msg_id, person, sent_at)
+            VALUES (?, ?, ?, ?)`),
+        list: db.prepare('SELECT * FROM lists WHERE group_id = ? AND wa_msg_id = ?'),
+        lastList: db.prepare(`SELECT * FROM lists WHERE group_id = ? AND person = ?
+            AND sent_at BETWEEN ? AND ? ORDER BY sent_at DESC LIMIT 1`),
+        complete: db.prepare(`UPDATE tasks SET status = 'completed', completed_at = ?, completed_by = ?
+            WHERE id = ? AND status = 'pending'`),
+        openInTodoist: db.prepare(`SELECT * FROM tasks
+            WHERE status = 'pending' AND todoist_task_id IS NOT NULL`),
+        cancel: db.prepare(`UPDATE tasks SET status = 'cancelled'
+            WHERE id = ? AND status = 'pending'`),
+        unsynced: db.prepare(`SELECT * FROM tasks WHERE todoist_task_id IS NULL
+            OR (status = 'completed' AND todoist_closed = 0) ORDER BY id`),
+        setTodoistId: db.prepare('UPDATE tasks SET todoist_task_id = ? WHERE id = ?'),
+        setArea: db.prepare(`UPDATE tasks SET area = ?
+            WHERE group_id = ? AND wa_msg_id = ? AND area IS NULL`),
+        setCommented: db.prepare('UPDATE tasks SET todoist_commented = 1 WHERE id = ?'),
+        setClosed: db.prepare('UPDATE tasks SET todoist_closed = 1 WHERE id = ?'),
+        addLink: db.prepare(`INSERT OR IGNORE INTO links (group_id, wa_msg_id, root_id)
+            VALUES (?, ?, ?)`),
+        link: db.prepare('SELECT root_id FROM links WHERE group_id = ? AND wa_msg_id = ?'),
+        addVoice: db.prepare(`INSERT OR IGNORE INTO voice
+            (group_id, wa_msg_id, full_id, sent_at, sender, quoted_id) VALUES (?, ?, ?, ?, ?, ?)`),
+        voice: db.prepare('SELECT * FROM voice WHERE group_id = ? AND wa_msg_id = ?'),
+        lastVoice: db.prepare(`SELECT * FROM voice WHERE group_id = ? AND sender = ?
+            AND sent_at BETWEEN ? AND ? ORDER BY sent_at DESC LIMIT 1`),
+        newVoice: db.prepare(`SELECT * FROM voice WHERE status = 'new' AND next_try <= ?
+            ORDER BY sent_at`),
+        waitingVoice: db.prepare("SELECT * FROM voice WHERE status = 'waiting' ORDER BY sent_at"),
+        voiceAnswer: db.prepare('UPDATE voice SET answer = ? WHERE group_id = ? AND wa_msg_id = ?'),
+        voiceStatus: db.prepare('UPDATE voice SET status = ? WHERE group_id = ? AND wa_msg_id = ?'),
+        voiceRetry: db.prepare(`UPDATE voice SET tries = tries + 1, next_try = ?
+            WHERE group_id = ? AND wa_msg_id = ?`),
+        voiceAssign: db.prepare(`UPDATE voice SET assign_to = ?, assign_due = ?
+            WHERE group_id = ? AND wa_msg_id = ? AND assign_to IS NULL`),
+        voiceDone: db.prepare(`UPDATE voice SET done_at = ?, done_by = ?
+            WHERE group_id = ? AND wa_msg_id = ? AND done_at IS NULL`),
+        overdue: db.prepare(`SELECT * FROM tasks WHERE status = 'pending' AND due_date < ?
+            ORDER BY due_date, assignee`),
+        seen: db.prepare(`INSERT INTO last_seen (group_id, timestamp) VALUES (?, ?)
+            ON CONFLICT (group_id) DO UPDATE SET timestamp = MAX(timestamp, excluded.timestamp)`),
+    };
+
+    async function syncTask(task) {
+        let taskId = task.todoist_task_id;
+        if (!taskId) {
+            const person = people.find((p) => p.name === task.assignee);
+            if (!person) throw new Error(`"${task.assignee}" is no longer in config.json`);
+            const title = buildTitle(new Date(task.assigned_at), task.task_text, task.due_date);
+            const voice = sql.voice.get(task.group_id, task.wa_msg_id.split('#')[0]);
+            // A task for a machine goes under that machine's header task.
+            const list = areas();
+            const area = (task.area && areaByName(task.area, list)) || findArea(task.task_text, list);
+            const details = {
+                title,
+                // Who gave the work in a voice message.
+                ...(voice?.sender && { description: `From ${voice.sender}` }),
+                sectionId: person.section,
+                dueDate: task.due_date,
+                label: task.assignee,
+            };
+            let created;
+            try {
+                created = await todoist.createTask(area ? { ...details, parentId: area.id } : details);
+            } catch (error) {
+                // The machine's header task was deleted or moved: use the person's section.
+                if (!area || ![400, 404].includes(error.status)) throw error;
+                log(`[Todoist] Could not put it under "${area.name}": ${error.message}`);
+                created = await todoist.createTask(details);
+            }
+            taskId = created.id;
+            sql.setTodoistId.run(taskId, task.id);
+            const where = area && String(created.parent_id) === area.id ? ` (under ${area.name})` : '';
+            log(`[Todoist] Added for ${task.assignee}${where}: ${title}`);
+        }
+        if (task.status !== 'completed') return;
+
+        const duration = formatDuration(taskMs(task));
+        try {
+            if (!task.todoist_commented) {
+                await todoist.addComment(taskId, `Completed in ${duration}`);
+                sql.setCommented.run(task.id);
+            }
+            await todoist.closeTask(taskId);
+        } catch (error) {
+            // Someone deleted the task in Todoist, so there is nothing to close.
+            if (error.status !== 404) throw error;
+        }
+        sql.setClosed.run(task.id);
+        log(`[Todoist] Closed for ${task.assignee}: ${task.task_text} (completed in ${duration})`);
+    }
+
+    // Sends everything that Todoist does not have yet. Failed items stay in
+    // SQLite and are tried again on the next call.
+    async function sync() {
+        for (const task of sql.unsynced.all()) {
+            try {
+                await syncTask(task);
+            } catch (error) {
+                log(`[Todoist] Failed, will retry: ${task.task_text} - ${error.message}`);
+            }
+        }
+    }
+
+    // Finds tasks that someone completed or deleted directly in Todoist.
+    async function checkTodoist() {
+        for (const task of sql.openInTodoist.all()) {
+            let remote;
+            try {
+                remote = await todoist.getTask(task.todoist_task_id);
+            } catch (error) {
+                if (error.status !== 404) {
+                    log(`[Todoist] Could not check tasks: ${error.message}`);
+                    return;
+                }
+                remote = { is_deleted: true };
+            }
+            if (remote.is_deleted) {
+                sql.cancel.run(task.id);
+                log(`[Todoist] Deleted there, not counted any more: ${task.task_text}`);
+            } else if (remote.checked) {
+                const at = new Date(remote.completed_at || Date.now()).toISOString();
+                sql.complete.run(at, 'Todoist', task.id);
+                sql.setClosed.run(task.id);
+                log(`[Todoist] Completed there by hand: ${task.task_text}`);
+            }
+        }
+    }
+
+    // item is the number of the task in its message: 1, 2, 3...
+    const tasksOf = (groupId, messageId) =>
+        sql.byMessage
+            .all(groupId, messageId, messageId, groupId, messageId, messageId)
+            .map((t) => ({ ...t, item: Number(t.place.split('#')[1] || 0) + 1 }));
+    const placeId = (messageId, index) => (index === 0 ? messageId : `${messageId}#${index}`);
+
+    // The task message that was replied to: its tasks, and its voice row if it
+    // was a voice message that still needs something. Null if it is no task.
+    function findTarget(groupId, quotedId) {
+        if (!quotedId) return null;
+        const tasks = tasksOf(groupId, quotedId);
+        const voice = sql.voice.get(groupId, quotedId);
+        const openVoice = ['new', 'waiting'].includes(voice?.status) ? voice : null;
+        return tasks.length > 0 || openVoice ? { tasks, openVoice } : null;
+    }
+
+    // Finds the task message of a reply. People also reply to an answer below the
+    // task, for example to the "@VT" under a voice message. Then direct is false.
+    function resolveReply(groupId, quotedId) {
+        const target = findTarget(groupId, quotedId);
+        if (target || !quotedId) return { rootId: quotedId, target, direct: Boolean(target) };
+        const rootId = sql.link.get(groupId, quotedId)?.root_id ?? quotedId;
+        return { rootId, target: findTarget(groupId, rootId), direct: false };
+    }
+
+    function markDone({ tasks, openVoice }, at, by) {
+        for (const task of tasks) sql.complete.run(at, by, task.id);
+        if (openVoice) sql.voiceDone.run(at, by, openVoice.group_id, openVoice.wa_msg_id);
+    }
+
+    // Somebody said who must do the work of a voice message.
+    function assignVoice(voice, names, dueDate) {
+        sql.voiceAssign.run(JSON.stringify(names), dueDate, voice.group_id, voice.wa_msg_id);
+        if (voice.status !== 'new') makeVoiceTasks(voice.group_id, voice.wa_msg_id);
+    }
+
+    // Makes the tasks of an analyzed voice message. Safe to run again.
+    function makeVoiceTasks(groupId, messageId) {
+        const voice = sql.voice.get(groupId, messageId);
+        const { transcript, tasks } = JSON.parse(voice.answer);
+        const replyNames = voice.assign_to ? JSON.parse(voice.assign_to) : [];
+        // The bot found no task, but a person replied with "@name", so it is one.
+        if (tasks.length === 0 && replyNames.length > 0 && transcript) {
+            tasks.push({ people: [], text: transcript, dueDate: null });
+        }
+
+        let waiting = false;
+        tasks.forEach((task, i) => {
+            const spoken = task.people.length > 0;
+            const names = spoken ? task.people : replyNames;
+            const dueDate =
+                (!spoken && voice.assign_due) || task.dueDate || nextDay(new Date(voice.sent_at));
+            if (names.length === 0) {
+                waiting = true;
+                const heard = task.heardName ? ` (heard "${task.heardName}")` : '';
+                log(`[Voice] Who is this for?${heard} Reply to it with @name: ${task.text}`);
+            }
+            for (const name of names) {
+                sql.insert.run(placeId(messageId, i), groupId, name, task.text, voice.sent_at, dueDate, voice.sender);
+            }
+            if (task.area) sql.setArea.run(task.area, groupId, placeId(messageId, i));
+        });
+        if (voice.done_at) {
+            for (const task of tasksOf(groupId, messageId)) {
+                sql.complete.run(voice.done_at, voice.done_by, task.id);
+            }
+        }
+        const status = waiting ? 'waiting' : tasks.length > 0 ? 'done' : 'other';
+        sql.voiceStatus.run(status, groupId, messageId);
+        if (status === 'other') log(`[Voice] No task in it: "${transcript.slice(0, 80)}"`);
+    }
+
+    async function analyzeVoice(voice) {
+        const { group_id: groupId, wa_msg_id: messageId } = voice;
+        const sentAt = new Date(voice.sent_at);
+        let answer;
+        try {
+            answer = await readVoice(voice.full_id, {
+                sentAt,
+                isReply: Boolean(resolveReply(groupId, voice.quoted_id).target),
+            });
+        } catch (error) {
+            if (Date.now() - sentAt > VOICE_MAX_AGE) {
+                sql.voiceStatus.run('failed', groupId, messageId);
+                const when = sentAt.toLocaleString('en-GB');
+                log(`[Voice] Gave up on a message from ${voice.sender}, ${when}: ${error.message}`);
+                return;
+            }
+            // Wait 5, 10, 20... minutes, at most 30 minutes.
+            const wait = Math.min(5 * 2 ** voice.tries, 30) * MINUTE;
+            sql.voiceRetry.run(Date.now() + wait, groupId, messageId);
+            log(`[Voice] Failed, will retry: ${error.message}`);
+            return;
+        }
+        sql.voiceAnswer.run(JSON.stringify(answer), groupId, messageId);
+
+        // Same rule as for text: a reply to a task never makes a new task.
+        // A reply to an answer below the task can only complete it.
+        const { rootId, target, direct } = resolveReply(groupId, voice.quoted_id);
+        if (!target || !(direct || answer.completed)) {
+            makeVoiceTasks(groupId, messageId);
+            return;
+        }
+        sql.addLink.run(groupId, messageId, rootId);
+        const names = [...new Set(answer.tasks.flatMap((t) => t.people))];
+        if (answer.completed) markDone(target, voice.sent_at, voice.sender);
+        if (target.openVoice && names.length > 0) {
+            const dueDate = answer.tasks.find((t) => t.dueDate)?.dueDate ?? null;
+            assignVoice(target.openVoice, names, dueDate);
+        } else if (!answer.completed) {
+            log(`[Voice] Reply is not a completion, ignored: "${answer.transcript.slice(0, 80)}"`);
+        }
+        sql.voiceStatus.run('reply', groupId, messageId);
+    }
+
+    // Analyzes voice messages that failed before or came when there was no key.
+    async function retryVoice({ now = false } = {}) {
+        if (!readVoice) return;
+        for (const voice of sql.newVoice.all(now ? Number.MAX_SAFE_INTEGER : Date.now())) {
+            await analyzeVoice(voice);
+        }
+        await sync();
+    }
+
+    async function recordVoice(message) {
+        const { groupId, id, voiceId, sender, quotedId } = message;
+        if (sql.voice.get(groupId, id)) return; // already seen
+        const sentAt = new Date(message.timestamp * 1000).toISOString();
+        sql.addVoice.run(groupId, id, voiceId, sentAt, sender, quotedId);
+        if (readVoice) await analyzeVoice(sql.voice.get(groupId, id));
+        else log(`[Voice] Message from ${sender} saved, but GEMINI_API_KEY is empty in .env`);
+    }
+
+    // Makes one task for each line of a work list. own = people wrote it for
+    // themselves in the morning: the target is the same day, and a line that is
+    // still pending from an older list stays the same task.
+    function addList(message, at, names, items, { own, dueDate }) {
+        sql.addList.run(message.groupId, message.id, own ? names[0] : message.sender, at.toISOString());
+        const known = tasksOf(message.groupId, message.id);
+        items.forEach((item, i) => {
+            const { text, done } = splitStatus(item);
+            const due = extractDueDate(text, at);
+            const taskText = tidy(due.text);
+            if (!/\p{L}/u.test(taskText)) return;
+            const id = placeId(message.id, i);
+            for (const name of names) {
+                if (known.some((t) => t.place === id && t.assignee === name)) continue;
+                const same =
+                    own &&
+                    sql.pendingOf
+                        .all(message.groupId, name)
+                        .find((t) => normalize(t.task_text) === normalize(taskText));
+                if (same) {
+                    sql.addAlias.run(message.groupId, id, same.id);
+                    if (done) sql.complete.run(at.toISOString(), message.sender, same.id);
+                } else if (done) {
+                    log(`[List] "${taskText}" is done, but it was not given as a task before`);
+                } else {
+                    const target = due.hasDate ? due.dueDate : dueDate;
+                    sql.insert.run(
+                        id, message.groupId, name, taskText, at.toISOString(), target, message.sender,
+                    );
+                }
+            }
+        });
+    }
+
+    // Our own list of pending tasks came into the group. Remember which number is
+    // which task, so people can reply to it with "1 done".
+    function linkPendingList(message, at, items) {
+        sql.addList.run(message.groupId, message.id, '', at.toISOString());
+        for (const { number, name, text } of items) {
+            const task = sql.pendingOf.all(message.groupId, name).find((t) => t.task_text === text);
+            if (task) sql.addAlias.run(message.groupId, placeId(message.id, number - 1), task.id);
+        }
+    }
+
+    function finish(message, at, rootId, target) {
+        let { tasks } = target;
+        // "done" without a number below the list of everybody means only my own tasks.
+        const isEverybody = sql.list.get(message.groupId, rootId)?.person === '';
+        if (isEverybody && !parseDoneNumbers(message.body)) {
+            tasks = tasks.filter((t) => t.assignee === message.person);
+        }
+        const finished = finishedTasks(message.body, tasks);
+        if (finished.length === 0 && !target.openVoice) {
+            log(`[Reply] Which task is done? Reply with the number: "${message.body.slice(0, 80)}"`);
+        }
+        markDone({ tasks: finished, openVoice: target.openVoice }, at.toISOString(), message.sender);
+    }
+
+    function recordText(message) {
+        const at = new Date(message.timestamp * 1000);
+        const pendingItems = parsePendingText(message.body);
+        if (pendingItems) {
+            linkPendingList(message, at, pendingItems);
+            return;
+        }
+        const { rootId, target, direct } = resolveReply(message.groupId, message.quotedId);
+        const numbers = parseDoneNumbers(message.body);
+        const done = isCompletion(message.body) || numbers?.length > 0;
+        if (target) sql.addLink.run(message.groupId, message.id, rootId);
+
+        // A reply to a task is "done", the missing name for a voice message, or
+        // just conversation. It is never a new task. A reply to an answer below the
+        // task can only complete it.
+        if (target && (direct || done)) {
+            if (done) finish(message, at, rootId, target);
+            const named = target.openVoice && parseTask(message.body, people, message.mentions, at);
+            if (named) {
+                const names = named.assignees.map((p) => p.name);
+                assignVoice(target.openVoice, names, named.hasDate ? named.dueDate : null);
+            } else if (!done) {
+                log(`[Reply] Not a completion, ignored: "${message.body.slice(0, 80)}"`);
+            }
+            return;
+        }
+
+        const parsed = parseTask(message.body, people, message.mentions, at);
+        const items = parseList(message.body);
+
+        // "1,3 done" without a reply: it belongs to the person's own list of today.
+        if (!parsed && !message.quotedId && message.person && numbers?.length > 0) {
+            const dayStart = new Date(at.getFullYear(), at.getMonth(), at.getDate());
+            const list = sql.lastList.get(
+                message.groupId, message.person, dayStart.toISOString(), at.toISOString(),
+            );
+            if (list) {
+                const own = findTarget(message.groupId, list.wa_msg_id);
+                if (own) finish(message, at, list.wa_msg_id, own);
+                return;
+            }
+        }
+        if (!parsed && items) {
+            if (message.person) {
+                addList(message, at, [message.person], items, { own: true, dueDate: toIsoDate(at) });
+            } else {
+                const who = `${message.sender} (phone ${message.senderPhone || 'unknown'})`;
+                log(`[List] Ignored a list from ${who}. Add the phone in config.json if it is a work list`);
+            }
+            return;
+        }
+        if (!parsed) {
+            for (const m of message.mentions) {
+                log(`[Skipped] Tagged number ${m.phone || m.token} is not in config.json`);
+            }
+            return;
+        }
+        // Only "@name": it belongs to the voice message that was replied to, or to
+        // the one that the same person sent just before.
+        const voice =
+            !parsed.taskText &&
+            (message.quotedId
+                ? sql.voice.get(message.groupId, rootId)
+                : sql.lastVoice.get(
+                      message.groupId,
+                      message.sender,
+                      new Date(at - NAME_AFTER_VOICE).toISOString(),
+                      at.toISOString(),
+                  ));
+        if (voice) sql.addLink.run(message.groupId, message.id, voice.wa_msg_id);
+        if (voice && ['new', 'waiting', 'other'].includes(voice.status)) {
+            const names = parsed.assignees.map((p) => p.name);
+            assignVoice(voice, names, parsed.hasDate ? parsed.dueDate : null);
+            return;
+        }
+        if (!parsed.taskText) {
+            log('[Skipped] A person is tagged but there is no task text');
+            return;
+        }
+        if (items?.length >= 2) {
+            const names = parsed.assignees.map((p) => p.name);
+            // A date above the list is for all lines. A date in a line is only for that line.
+            const header = message.body.split(/\n\s*(?:\d|[-*•])/)[0];
+            const { dueDate } = extractDueDate(header, at);
+            addList(message, at, names, items, { own: false, dueDate });
+            return;
+        }
+        for (const person of parsed.assignees) {
+            sql.insert.run(
+                message.id,
+                message.groupId,
+                person.name,
+                parsed.taskText,
+                at.toISOString(),
+                parsed.dueDate,
+                message.sender,
+            );
+        }
+    }
+
+    async function handle(message) {
+        if (message.voiceId) await recordVoice(message);
+        else recordText(message);
+        sql.seen.run(message.groupId, message.timestamp);
+        await sync();
+    }
+
+    function logOverdue(now = new Date()) {
+        const tasks = sql.overdue.all(toIsoDate(now));
+        log(`[${now.toLocaleString('en-GB')}] Overdue tasks: ${tasks.length}`);
+        for (const t of tasks) {
+            log(`   ${t.assignee}: ${t.task_text} (target ${toShortDate(t.due_date)})`);
+        }
+        const waiting = sql.waitingVoice.all();
+        if (waiting.length > 0) log(`Voice messages that need an @name reply: ${waiting.length}`);
+        for (const v of waiting) {
+            const words = JSON.parse(v.answer).transcript.slice(0, 80);
+            log(`   ${v.sender}, ${new Date(v.sent_at).toLocaleString('en-GB')}: ${words}`);
+        }
+    }
+
+    return { handle, sync, retryVoice, checkTodoist, logOverdue };
+}
+
+module.exports = { createTracker };

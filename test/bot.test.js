@@ -1,0 +1,525 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const EventEmitter = require('node:events');
+const { parseTask, isCompletion, formatDuration } = require('../src/parse');
+const { parsePeople } = require('../src/config');
+const { openDb } = require('../src/db');
+const { createTracker } = require('../src/tracker');
+const { buildReport, buildTaskTimes } = require('../src/report');
+const { buildExport } = require('../src/pmi-export');
+const { startClient } = require('../src/wa-client');
+const { isVoice } = require('../src/wa-message');
+const { createVoiceReader } = require('../src/voice');
+
+const people = parsePeople({
+    VT: { section: 'sec-vt', emp_code: 'JPM0005' },
+    RK: { section: 'sec-rk', phone: '+91 98000 00000' },
+});
+const assigned = new Date(2026, 11, 7, 10, 0);
+
+const parse = (body, mentions = []) => {
+    const r = parseTask(body, people, mentions, assigned);
+    return r && [r.assignees.map((p) => p.name).join('+'), r.taskText, r.dueDate];
+};
+
+test('task parsing', () => {
+    const key = 'Get AO mam cabin key from JMD sir';
+    const cases = [
+        [`@VT ${key} by 08.12.26`, ['VT', key, '2026-12-08']],
+        [`@vt ${key} by tomorrow`, ['VT', key, '2026-12-08']],
+        [`@VT ${key} by today.`, ['VT', key, '2026-12-07']],
+        [`@VT ${key}`, ['VT', key, '2026-12-08']],
+        [`@VT ${key} 10/12/2026`, ['VT', key, '2026-12-10']],
+        [`${key} @VT by 9.12.26`, ['VT', key, '2026-12-09']],
+        ['@VT @RK clean lab\nby 08.12.26', ['VT+RK', 'clean lab', '2026-12-08']],
+        ["@VT send today's report", ['VT', "send today's report", '2026-12-08']],
+        ['@VT pay bill dated 01.12.26', ['VT', 'pay bill dated 01.12.26', '2026-12-08']],
+        ['@VT send 20.12.26 invoice by today', ['VT', 'send 20.12.26 invoice', '2026-12-07']],
+        ['@VT clean by 31.02.26', ['VT', 'clean by 31.02.26', '2026-12-08']],
+    ];
+    for (const [body, expected] of cases) assert.deepEqual(parse(body), expected, body);
+    for (const body of ['VT get key', 'mail a@vt.com', '@VTX get key', '@all meeting']) {
+        assert.equal(parse(body), null, body);
+    }
+});
+
+test('people picked from the @ list', () => {
+    const expected = ['RK', 'get key', '2026-12-08'];
+    const phone = '919800000000';
+    assert.deepEqual(parse(`@${phone} get key`, [{ token: phone, phone: null }]), expected);
+    assert.deepEqual(parse('@5551234 get key', [{ token: '5551234', phone }]), expected);
+    assert.equal(parse('@5551234 get key', [{ token: '5551234', phone: '911111111111' }]), null);
+});
+
+test('completion words', () => {
+    const yes = [
+        'done', 'Done.', 'Completed', 'finished sir', 'mudinjiduchu', 'mudinjuduchu',
+        'mudichitten', 'mudichiten', 'ok done', 'Ok, done 👍', 'work completed sir',
+        'Key vaangi mudichitten', 'done, not a problem',
+    ];
+    const no = [
+        'ok', 'not done', 'done?', 'not completed yet', 'will be finished tomorrow',
+        'innum mudinjiduchu illa', "isn't done", 'abandoned', 'done illa', 'to be done',
+    ];
+    for (const s of yes) assert.equal(isCompletion(s), true, s);
+    for (const s of no) assert.equal(isCompletion(s), false, s);
+});
+
+test('duration', () => assert.equal(formatDuration(51 * 3600000 + 55 * 60000), '51 hrs 55 mins'));
+
+test('only office hours (8 am to 8 pm) are counted, not Sunday', () => {
+    const { officeMs } = require('../src/parse');
+    const at = (day, h, m = 0) => new Date(2026, 11, day, h, m);
+    const hours = (a, b) => officeMs(a, b) / 3600000;
+    assert.equal(hours(at(7, 9), at(7, 11, 30)), 2.5); // same day
+    assert.equal(hours(at(7, 19), at(8, 9)), 2); // 7-8 pm, then 8-9 am
+    assert.equal(hours(at(7, 22), at(8, 7)), 0); // all at night
+    assert.equal(hours(at(7, 6), at(7, 21)), 12); // a full office day
+    assert.equal(hours(at(7, 9), at(10, 9)), 11 + 12 + 12 + 1);
+    assert.equal(hours(at(7, 10), at(7, 9)), 0);
+    // 12.12.26 is a Saturday: 7-8 pm, no Sunday, then Monday 8-10 am.
+    assert.equal(hours(at(12, 19), at(14, 10)), 1 + 2);
+    assert.equal(hours(at(13, 9), at(13, 18)), 0);
+});
+
+function setup({ readVoice, areas } = {}) {
+    const calls = [];
+    const state = { fail: false };
+    const step = (name, result) => async (...args) => {
+        if (state.fail) throw new Error('offline');
+        calls.push([name, ...args]);
+        return result;
+    };
+    const todoist = {
+        createTask: step('create', { id: 'T1' }),
+        addComment: step('comment'),
+        closeTask: step('close'),
+        getTask: async () => state.remote,
+    };
+    const db = openDb(':memory:');
+    const tracker = createTracker({ db, todoist, people, readVoice, areas, log: () => {} });
+    const start = assigned.getTime() / 1000;
+    const msg = (id, body, hours = 0, quotedId = null, groupId = 'g') => ({
+        id, groupId, body, quotedId, sender: 'HOD', timestamp: start + hours * 3600, mentions: [],
+    });
+    const say = (id, ...rest) => ({ ...msg(id, '', ...rest), voiceId: `full-${id}` });
+    return { calls, state, db, tracker, msg, say };
+}
+
+test('task is created once, then closed by a quoted done', async () => {
+    const { calls, db, tracker, msg } = setup();
+    const task = msg('m1', '@VT get key by 08.12.26');
+    await tracker.handle(task);
+    await tracker.handle(task);
+    await tracker.handle(msg('m2', '@VT any update?', 1, 'm1'));
+    await tracker.handle(msg('m3', 'done', 1));
+    await tracker.handle(msg('m4', 'done', 1, 'm1', 'other-group'));
+    assert.deepEqual(calls, [
+        ['create', { title: '07.12.26, get key, 08.12.26', sectionId: 'sec-vt', dueDate: '2026-12-08', label: 'VT' }],
+    ]);
+
+    await tracker.handle(msg('m5', 'ok done', 27, 'm1'));
+    await tracker.handle(msg('m6', 'done', 50, 'm1'));
+    assert.deepEqual(calls.slice(1), [
+        ['comment', 'T1', 'Completed in 15 hrs 0 mins'],
+        ['close', 'T1'],
+    ]);
+    assert.equal(db.prepare('SELECT status FROM tasks').get().status, 'completed');
+});
+
+test('Todoist failure is retried', async () => {
+    const { calls, state, tracker, msg } = setup();
+    state.fail = true;
+    await tracker.handle(msg('m1', '@VT get key'));
+    await tracker.handle(msg('m2', 'done', 2, 'm1'));
+    assert.equal(calls.length, 0);
+    state.fail = false;
+    await tracker.sync();
+    await tracker.sync();
+    assert.deepEqual(calls.map((c) => c[0]), ['create', 'comment', 'close']);
+});
+
+test('report', async () => {
+    const { db, tracker, msg } = setup();
+    await tracker.handle(msg('a', '@VT one by 08.12.26'));
+    await tracker.handle(msg('b', '@VT two by 20.12.26'));
+    await tracker.handle(msg('c', '@VT three'));
+    await tracker.handle(msg('d', 'done', 30, 'c'));
+    assert.deepEqual(buildReport(db, '2026-12-09'), [
+        { Person: 'VT', Total: 3, Completed: 1, Pending: 2, Overdue: 1, 'Avg completion time (office hours)': '18 hrs 0 mins' },
+    ]);
+    const [time] = buildTaskTimes(db);
+    assert.deepEqual([time.Task, time['Time taken (office hours)'], time['On time']], ['three', '18 hrs 0 mins', 'Yes']);
+});
+
+test('a stuck WhatsApp start is tried again', async () => {
+    const fake = (stuckTimes, stuckAfterLogin = false) => Object.assign(new EventEmitter(), {
+        started: 0,
+        closed: 0,
+        async initialize() {
+            this.pupPage = {};
+            const stuck = ++this.started <= stuckTimes;
+            if (stuck && !stuckAfterLogin) await new Promise(() => {});
+            this.emit('authenticated');
+            if (!stuck) setTimeout(() => this.emit('ready'), 1);
+        },
+        async destroy() {
+            this.closed++;
+        },
+    });
+    const limits = { tries: 3, limitMs: 20 };
+
+    const recovers = fake(1);
+    await startClient(recovers, limits);
+    assert.deepEqual([recovers.started, recovers.closed], [2, 1]);
+
+    const neverReady = fake(1, true);
+    await startClient(neverReady, limits);
+    assert.deepEqual([neverReady.started, neverReady.closed], [2, 1]);
+    assert.equal(neverReady.listenerCount('ready') + neverReady.listenerCount('qr'), 0);
+
+    const reloaded = fake(1, true);
+    let injected = 0;
+    reloaded.inject = async () => {
+        injected++;
+        reloaded.emit('ready');
+    };
+    const initialize = reloaded.initialize;
+    reloaded.initialize = async function () {
+        await initialize.call(this);
+        this.pupPage = { evaluate: async () => {} };
+    };
+    await startClient(reloaded, { tries: 1, limitMs: 500, readyMs: 5 });
+    assert.deepEqual([reloaded.started, reloaded.closed, injected], [1, 0, 1]);
+
+    const neverLoads = fake(9);
+    await assert.rejects(startClient(neverLoads, limits), /did not load/);
+    assert.deepEqual([neverLoads.started, neverLoads.closed], [3, 2]);
+});
+
+test('sending on WhatsApp is blocked', () => {
+    const { Client, Message } = require('whatsapp-web.js');
+    assert.throws(() => Client.prototype.sendMessage('x', 'y'), /read-only/);
+    assert.throws(() => Message.prototype.reply('x'), /read-only/);
+});
+
+test('tasks completed or deleted in Todoist', async () => {
+    const { db, state, tracker, msg } = setup();
+    const row = () => db.prepare('SELECT * FROM tasks ORDER BY id DESC').get();
+    await tracker.handle(msg('a', '@VT one'));
+    state.remote = { checked: false, is_deleted: false };
+    await tracker.checkTodoist();
+    assert.equal(row().status, 'pending');
+    state.remote = { checked: true, completed_at: '2026-12-07T09:00:00.000000Z' };
+    await tracker.checkTodoist();
+    assert.deepEqual(
+        [row().status, row().completed_at, row().completed_by, row().todoist_closed],
+        ['completed', '2026-12-07T09:00:00.000Z', 'Todoist', 1],
+    );
+
+    await tracker.handle(msg('b', '@VT two'));
+    state.remote = { is_deleted: true };
+    await tracker.checkTodoist();
+    assert.equal(row().status, 'cancelled');
+    assert.equal(buildReport(db, '2026-12-30')[0].Total, 1);
+});
+
+test('PMI export', async () => {
+    const { db, tracker, msg } = setup();
+    await tracker.handle(msg('a', '@VT one by 08.12.26'));
+    await tracker.handle(msg('b', '@RK no employee code'));
+    await tracker.handle(msg('c', '@VT test group', 0, null, 'old-group'));
+    await tracker.handle({ ...msg('d', 'done', 2, 'a'), sender: 'VT' });
+    assert.deepEqual(buildExport(db, people, ['g']), [
+        {
+            source_id: 'wa:g:a:VT',
+            emp_code: 'JPM0005',
+            title: 'one',
+            assigned_at: assigned.toISOString(),
+            due_date: '2026-12-08',
+            completed_at: new Date(assigned.getTime() + 2 * 3600000).toISOString(),
+            status: 'completed',
+            assigned_by: 'HOD',
+            completed_by: 'VT',
+        },
+    ]);
+});
+
+test('reading does not keep the database locked', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'wa-test-'));
+    const file = path.join(dir, 'tasks.db');
+    const bot = openDb(file);
+    bot.prepare('INSERT INTO last_seen VALUES (?, ?)').run('g', 1);
+    assert.equal(bot.prepare('SELECT * FROM last_seen').get().timestamp, 1);
+    assert.equal(fs.existsSync(`${file}.lock`), false);
+    const report = openDb(file);
+    assert.equal(report.prepare('SELECT * FROM last_seen').all().length, 1);
+    report.close();
+    bot.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+// Fake Gemini: answers[<message id>] is the answer, or an error to throw.
+function setupVoice(answers, extra = {}) {
+    const asked = [];
+    const readVoice = async (voiceId, info) => {
+        const id = voiceId.replace('full-', '');
+        asked.push([id, info.isReply]);
+        if (answers[id] instanceof Error) throw answers[id];
+        return { transcript: `words ${id}`, completed: false, tasks: [], ...answers[id] };
+    };
+    const s = setup({ readVoice, ...extra });
+    const rows = () => s.db
+        .prepare('SELECT * FROM tasks ORDER BY id').all()
+        .map((t) => [t.assignee, t.task_text, t.due_date, t.status]);
+    const status = (id) => s.db.prepare('SELECT status FROM voice WHERE wa_msg_id = ?').get(id).status;
+    return { ...s, asked, rows, status };
+}
+const job = (text, names = [], dueDate = null) => ({ text, people: names, heardName: '', dueDate });
+
+test('voice: spoken names make tasks, done closes them', async () => {
+    const { asked, calls, rows, tracker, msg, say } = setupVoice({
+        v1: { tasks: [job('clean filter', ['VT'], '2026-12-10'), job('bring key', ['VT', 'RK'])] },
+    });
+    await tracker.handle(say('v1'));
+    await tracker.handle(say('v1')); // seen again after a restart
+    assert.deepEqual(asked, [['v1', false]]);
+    assert.deepEqual(rows(), [
+        ['VT', 'clean filter', '2026-12-10', 'pending'],
+        ['VT', 'bring key', '2026-12-08', 'pending'],
+        ['RK', 'bring key', '2026-12-08', 'pending'],
+    ]);
+    assert.equal(calls[0][1].description, 'From HOD');
+    await tracker.handle(msg('m2', 'done', 5, 'v1'));
+    assert.deepEqual(rows().map((r) => r[3]), ['completed', 'completed', 'completed']);
+});
+
+test('voice: no name waits for an @name reply', async () => {
+    const { rows, status, tracker, msg, say } = setupVoice({
+        v1: { tasks: [job('clean filter')] },
+        v2: { tasks: [job('bring key', [], '2026-12-11')] },
+    });
+    await tracker.handle(say('v1'));
+    await tracker.handle(msg('m1', 'ok sir', 1, 'v1'));
+    assert.deepEqual([rows().length, status('v1')], [0, 'waiting']);
+    await tracker.handle(msg('m2', '@VT by 20.12.26', 1, 'v1'));
+    assert.equal(status('v1'), 'done');
+    await tracker.handle(say('v2'));
+    await tracker.handle(msg('m3', '@RK', 1, 'v2'));
+    await tracker.handle(say('v3')); // no task found, but a person says it is one
+    assert.equal(status('v3'), 'other');
+    await tracker.handle(msg('m4', '@VT', 1, 'v3'));
+    assert.deepEqual(rows(), [
+        ['VT', 'clean filter', '2026-12-20', 'pending'],
+        ['RK', 'bring key', '2026-12-11', 'pending'],
+        ['VT', 'words v3', '2026-12-08', 'pending'],
+    ]);
+});
+
+test('voice: only "@name" just after a voice message names its person', async () => {
+    const { rows, tracker, msg, say } = setupVoice({
+        v1: { tasks: [job('clean filter')] },
+        v2: { tasks: [job('bring key')] },
+    });
+    await tracker.handle(say('v1'));
+    await tracker.handle({ ...msg('m1', '@VT', 0.01), sender: 'Other person' });
+    await tracker.handle(msg('m2', '@VT', 1)); // too late
+    assert.equal(rows().length, 0);
+    await tracker.handle(say('v2', 2));
+    await tracker.handle(msg('m3', '@VT', 2.01));
+    assert.deepEqual(rows(), [['VT', 'bring key', '2026-12-08', 'pending']]);
+});
+
+test('voice: which messages are voice messages', () => {
+    const is = (type, mimetype) => isVoice({ type, rawData: { mimetype } });
+    assert.equal(is('ptt', 'audio/ogg; codecs=opus'), true);
+    assert.equal(is('audio', 'audio/ogg; codecs=opus'), true);
+    assert.equal(is('audio', 'audio/mpeg'), false);
+    assert.equal(is('chat', undefined), false);
+});
+
+test('voice: a spoken reply can complete a task, never make one', async () => {
+    const { asked, db, rows, tracker, msg, say } = setupVoice({
+        r1: { tasks: [job('do it fast', ['VT'])] },
+        r2: { completed: true },
+        r3: { completed: true },
+    });
+    await tracker.handle(msg('m1', '@VT get key'));
+    await tracker.handle(say('r1', 1, 'm1'));
+    await tracker.handle(say('r2', 2)); // not a reply
+    assert.deepEqual(rows(), [['VT', 'get key', '2026-12-08', 'pending']]);
+    await tracker.handle(say('r3', 3, 'm1'));
+    assert.deepEqual(asked, [['r1', true], ['r2', false], ['r3', true]]);
+    const task = db.prepare('SELECT * FROM tasks').get();
+    assert.deepEqual([task.status, new Date(task.completed_at) - assigned], ['completed', 3 * 3600000]);
+});
+
+test('voice: replies are kept when Gemini is not reachable', async () => {
+    const answers = { v1: new Error('offline') };
+    const { asked, rows, status, tracker, msg, say } = setupVoice(answers);
+    // Use the real time, because voice messages older than 7 days are given up.
+    const now = Math.floor(Date.now() / 1000);
+    await tracker.handle({ ...say('v1'), timestamp: now });
+    await tracker.handle({ ...msg('m1', '@VT', 0, 'v1'), timestamp: now + 1 });
+    await tracker.handle({ ...msg('m2', 'done', 0, 'v1'), timestamp: now + 2 });
+    assert.deepEqual([rows().length, status('v1')], [0, 'new']);
+    answers.v1 = { tasks: [job('clean filter')] };
+    await tracker.retryVoice(); // too early
+    assert.equal(asked.length, 1);
+    await tracker.retryVoice({ now: true });
+    assert.deepEqual(rows().map((r) => [r[0], r[1], r[3]]), [['VT', 'clean filter', 'completed']]);
+});
+
+test('voice: without a key, messages are only saved', async () => {
+    const { calls, db, tracker, say } = setup();
+    await tracker.handle(say('v1'));
+    await tracker.retryVoice();
+    assert.equal(db.prepare('SELECT status FROM voice').get().status, 'new');
+    assert.equal(calls.length, 0);
+});
+
+test('voice: the Gemini request and answer', async (t) => {
+    let sent;
+    const reply = {
+        transcript: 'VT, filter clean pannidu',
+        completed: false,
+        tasks: [
+            { people: ['VT', 'VT', 'Nobody'], heard_name: 'VT', text: ' Clean  filter ', due_date: '2026-12-09', area: '6T mechine' },
+            { people: [], heard_name: '', text: 'not a real date', due_date: '2026-11-31', area: 'none' },
+            { people: [], heard_name: '', text: 'past date', due_date: '2026-12-01', area: 'Made up' },
+        ],
+    };
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        sent = JSON.parse(options.body);
+        const steps = [
+            { type: 'thought' },
+            { type: 'model_output', content: [{ type: 'text', text: JSON.stringify(reply) }] },
+        ];
+        return new Response(JSON.stringify({ status: 'completed', steps }));
+    });
+    const areas = () => [{ id: 'a1', name: '6T mechine', key: '6t', section: 'SOFTFLOW' }];
+    const read = createVoiceReader({ apiKey: 'k', words: ['AIIMS', 'V3'], people, areas });
+    const audio = { data: 'QUJD', mimetype: 'audio/ogg; codecs=opus' };
+    const answer = await read(audio, { sentAt: assigned, isReply: false });
+    assert.deepEqual([sent.store, sent.input[1].mime_type], [false, 'audio/ogg']);
+    assert.match(sent.input[0].text, /Monday, 2026-12-07/);
+    assert.match(sent.input[0].text, /often said: AIIMS, V3\./);
+    assert.match(sent.input[0].text, /- 6T mechine \(SOFTFLOW\)/);
+    assert.deepEqual(sent.response_format.schema.properties.tasks.items.properties.area.enum, ['6T mechine', 'none']);
+    assert.deepEqual(answer.tasks, [
+        { people: ['VT'], heardName: 'VT', text: 'Clean filter', dueDate: '2026-12-09', area: '6T mechine' },
+        { people: [], heardName: '', text: 'not a real date', dueDate: null, area: null },
+        { people: [], heardName: '', text: 'past date', dueDate: null, area: null },
+    ]);
+});
+
+test('voice: the free plan limit is explained', async (t) => {
+    const body = '{"error":{"message":"Rate limit exceeded (limit: 20 requests per day on Free Tier)"}}';
+    t.mock.method(globalThis, 'fetch', async () => new Response(body, { status: 429 }));
+    const read = createVoiceReader({ apiKey: 'k', people });
+    const audio = { data: '', mimetype: 'audio/ogg' };
+    await assert.rejects(read(audio, { sentAt: assigned, isReply: false }), /429 \(free plan limit/);
+});
+
+test('voice: busy models are replaced by the next backup, a wrong key is not', async (t) => {
+    const asked = [];
+    let status = 429;
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        asked.push(JSON.parse(options.body).model);
+        if (asked.length <= 2) return new Response('{}', { status: asked.length === 2 ? 503 : status });
+        const text = JSON.stringify({ transcript: 'hi', completed: false, tasks: [] });
+        const steps = [{ type: 'model_output', content: [{ type: 'text', text }] }];
+        return new Response(JSON.stringify({ status: 'completed', steps }));
+    });
+    const read = createVoiceReader({ apiKey: 'k', model: 'main', people });
+    const ask = () => read({ data: '', mimetype: 'audio/ogg' }, { sentAt: assigned, isReply: false });
+    assert.equal((await ask()).model, 'gemini-3.7-flash');
+    assert.deepEqual(asked, ['main', 'gemini-3.8-flash', 'gemini-3.7-flash']);
+    asked.length = 0;
+    status = 400;
+    await assert.rejects(ask(), /Gemini error 400/);
+    assert.deepEqual(asked, ['main']);
+});
+
+test('done as a reply to an answer below the task', async () => {
+    const { rows, tracker, msg, say } = setupVoice({
+        v1: { tasks: [job('clean filter')] },
+        v2: { tasks: [job('bring key', ['VT'])] },
+        v3: { completed: true },
+    });
+    const states = () => rows().map((r) => r[3]);
+    await tracker.handle(say('v1'));
+    await tracker.handle(msg('m1', '@VT', 0.1, 'v1'));
+    await tracker.handle(msg('m2', 'ok sir', 1, 'm1'));
+    assert.deepEqual(states(), ['pending']);
+    await tracker.handle(msg('m3', 'Done', 2, 'm2'));
+    assert.deepEqual(states(), ['completed']);
+
+    // "@VT" as the next message, when the name was already spoken.
+    await tracker.handle(say('v2', 3));
+    await tracker.handle(msg('m4', '@VT', 3.01));
+    await tracker.handle(say('v3', 4, 'm4')); // spoken "mudinjiduchu"
+    assert.deepEqual(states(), ['completed', 'completed']);
+
+    // A new task that is written as a reply to an answer is still a new task.
+    await tracker.handle(msg('m5', '@RK wash car', 5, 'm1'));
+    await tracker.handle(msg('m6', 'done', 6, 'm5'));
+    assert.deepEqual(rows()[2], ['RK', 'wash car', '2026-12-08', 'completed']);
+});
+
+test('machines: a task for a machine goes under it in Todoist', async () => {
+    const { parseAreas } = require('../src/areas');
+    const areaList = parseAreas(
+        [
+            { id: 'p6', content: '* **24.07.26,6T mechine**', section_id: 's1' },
+            { id: 'ps1', content: '* **STENTER -1**', section_id: 's2' },
+            { id: 'x', content: 'a normal task', section_id: 's1' },
+        ],
+        [{ id: 's1', name: 'SOFTFLOW' }, { id: 's2', name: 'FINISHING' }],
+    );
+    assert.deepEqual(areaList.map((a) => [a.name, a.section]), [['6T mechine', 'SOFTFLOW'], ['STENTER -1', 'FINISHING']]);
+
+    const { calls, state, tracker, msg, say } = setupVoice(
+        { v1: { tasks: [{ ...job('change the belt', ['VT']), area: '6T mechine' }] } },
+        { areas: () => areaList },
+    );
+    const where = () => calls.map(([, d]) => [d.parentId, d.sectionId]);
+    await tracker.handle(say('v1'));
+    await tracker.handle(msg('m1', '@VT stenter 1 chain oil'));
+    await tracker.handle(msg('m2', '@VT bring the key'));
+    assert.deepEqual(where(), [['p6', 'sec-vt'], ['ps1', 'sec-vt'], [undefined, 'sec-vt']]);
+    assert.equal('parentId' in calls[2][1], false);
+
+    void state;
+
+    // The machine's header task was deleted: the task goes to the person's section.
+    const tried = [];
+    const todoist = {
+        createTask: async (d) => {
+            tried.push(d.parentId);
+            if (d.parentId) throw Object.assign(new Error('Todoist error 404'), { status: 404 });
+            return { id: 'T9' };
+        },
+    };
+    const db = openDb(':memory:');
+    const t2 = createTracker({ db, todoist, people, areas: () => areaList, log: () => {} });
+    await t2.handle(msg('m3', '@VT 6T machine filter'));
+    assert.deepEqual(tried, ['p6', undefined]);
+    assert.equal(db.prepare('SELECT todoist_task_id FROM tasks').get().todoist_task_id, 'T9');
+});
+
+test('SENDER_NAMES shows a WhatsApp name as another name', () => {
+    const { loadSenderNames } = require('../src/config');
+    const old = process.env.SENDER_NAMES;
+    process.env.SENDER_NAMES = 'BOSS=Full Name, bad, =x, Ram = Rama Krishnan';
+    try {
+        assert.deepEqual(loadSenderNames(), { boss: 'Full Name', ram: 'Rama Krishnan' });
+    } finally {
+        if (old === undefined) delete process.env.SENDER_NAMES;
+        else process.env.SENDER_NAMES = old;
+    }
+});

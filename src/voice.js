@@ -1,0 +1,183 @@
+'use strict';
+
+// Sends one voice message to Google Gemini and gets back the words, and the
+// tasks in them. Nothing here talks to WhatsApp or Todoist.
+
+const { toIsoDate } = require('./parse');
+
+const API_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const DEFAULT_MODEL = 'gemini-4-hydrogen';
+// Tried in this order when a model is busy or its free limit is over (each model
+// has its own daily limit). 3.8-flash was tested with real Tamil messages.
+// Do not use the smaller gemini-3.5-flash-lite: it invented wrong machine names.
+// gemini-4-carbon and gemini-4-neon have no free limit.
+const BACKUP_MODELS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
+const LIMIT_MS = 90000;
+
+const NO_AREA = 'none';
+
+function buildPrompt(people, words, sentAt, isReply, areas = []) {
+    const weekday = sentAt.toLocaleDateString('en-GB', { weekday: 'long' });
+    const names = people.map((p) =>
+        p.spoken.length ? `- ${p.name} (also called: ${p.spoken.join(', ')})` : `- ${p.name}`,
+    );
+    return [
+        'This is a voice message from an office WhatsApp group in Tamil Nadu. The speaker uses Tamil, English or a mix.',
+        `It was sent on ${weekday}, ${toIsoDate(sentAt)}.`,
+        isReply
+            ? 'It is a reply to an earlier message that gave a task.'
+            : 'It is not a reply to a task message.',
+        '',
+        'People who can get tasks:',
+        ...names,
+        '',
+        ...(words.length
+            ? [`Places, machines and names that are often said: ${words.join(', ')}. Use this spelling, but only if the word was really said.`, '']
+            : []),
+        ...(areas.length
+            ? [
+                  'Machines and places (the group in brackets is the department):',
+                  ...areas.map((a) => `- ${a.name}${a.section ? ` (${a.section})` : ''}`),
+                  'People say them short, for example "6T" for "6T mechine", "stenter one" for "STENTER -1" or "slit open two" for "SLIT OPEN-2".',
+                  '',
+              ]
+            : []),
+        'Fill the fields like this:',
+        '- transcript: the exact words. Write Tamil words in Tamil script and English words in English.',
+        '- completed: true only if the speaker clearly says the work is already finished. False for questions, plans and part-finished work.',
+        '- tasks: one entry for each piece of work that the speaker wants done. Include work with no name too, for example "somebody bring the key". Empty if it is only talk, a question or a status update.',
+        '- tasks.people: names from the list above, spelled exactly as in the list. If no name is spoken, or it is not clearly someone in the list, leave it empty. Never guess.',
+        '- tasks.heard_name: the name as you heard it, or empty.',
+        '- tasks.text: the work in simple English, in one line, starting with the work. Also give every detail that was said: machine, place, company, numbers, and the problem or reason. Leave out the name of the person who must do it, the target date, polite words, and remarks about a photo. Do not add anything that was not said.',
+        '- tasks.due_date: the target date as YYYY-MM-DD, or empty if no date or day is spoken.',
+        ...(areas.length
+            ? [`- tasks.area: the machine or place from the list above that the work is for, spelled exactly as in the list. "${NO_AREA}" if none is said or it is not clear. Never guess.`]
+            : []),
+    ].join('\n');
+}
+
+function buildSchema(people, areas = []) {
+    const text = { type: 'string' };
+    return {
+        type: 'object',
+        properties: {
+            transcript: text,
+            completed: { type: 'boolean' },
+            tasks: {
+                type: 'array',
+                items: {
+                    type: 'object',
+                    properties: {
+                        people: {
+                            type: 'array',
+                            items: { type: 'string', enum: people.map((p) => p.name) },
+                        },
+                        heard_name: text,
+                        text,
+                        due_date: text,
+                        ...(areas.length && {
+                            area: { type: 'string', enum: [...areas.map((a) => a.name), NO_AREA] },
+                        }),
+                    },
+                    required: ['people', 'heard_name', 'text', 'due_date', ...(areas.length ? ['area'] : [])],
+                },
+            },
+        },
+        required: ['transcript', 'completed', 'tasks'],
+    };
+}
+
+function isRealDate(text) {
+    const [y, m, d] = String(text).split('-').map(Number);
+    return /^\d{4}-\d{2}-\d{2}$/.test(text) && toIsoDate(new Date(y, m - 1, d)) === text;
+}
+
+// The answer comes from an AI model, so check it and keep only what is valid.
+function cleanAnswer(answer, people, sentAt, areas = []) {
+    if (typeof answer?.transcript !== 'string' || !Array.isArray(answer.tasks)) {
+        throw new Error('Gemini gave an answer in a wrong format');
+    }
+    const known = new Set(people.map((p) => p.name));
+    const areaNames = new Set(areas.map((a) => a.name));
+    const tasks = answer.tasks
+        .filter((t) => typeof t?.text === 'string' && t.text.trim())
+        .map((t) => ({
+            people: [...new Set(t.people || [])].filter((name) => known.has(name)),
+            heardName: String(t.heard_name || '').trim(),
+            text: t.text.replace(/\s+/g, ' ').trim(),
+            dueDate: isRealDate(t.due_date) && t.due_date >= toIsoDate(sentAt) ? t.due_date : null,
+            area: areaNames.has(t.area) ? t.area : null,
+        }));
+    return { transcript: answer.transcript.trim(), completed: answer.completed === true, tasks };
+}
+
+const isBusy = (error) =>
+    error.name === 'TimeoutError' || [404, 429].includes(error.status) || error.status >= 500;
+
+// areas() gives the machines and places from Todoist (see areas.js).
+function createVoiceReader({ apiKey, model = DEFAULT_MODEL, words = [], people, areas: getAreas = () => [] }) {
+    async function ask(model, audio, { sentAt, isReply }) {
+        const areas = getAreas();
+        const response = await fetch(API_URL, {
+            method: 'POST',
+            headers: {
+                'x-goog-api-key': apiKey,
+                'Content-Type': 'application/json',
+                'Api-Revision': '2026-05-20',
+            },
+            body: JSON.stringify({
+                model,
+                store: false, // do not keep the voice message in the Gemini history
+                input: [
+                    { type: 'text', text: buildPrompt(people, words, sentAt, isReply, areas) },
+                    // WhatsApp says "audio/ogg; codecs=opus". Gemini wants only the first part.
+                    { type: 'audio', data: audio.data, mime_type: audio.mimetype.split(';')[0].trim() },
+                ],
+                generation_config: { thinking_level: 'low' },
+                response_format: {
+                    type: 'text',
+                    mime_type: 'application/json',
+                    schema: buildSchema(people, areas),
+                },
+            }),
+            signal: AbortSignal.timeout(LIMIT_MS),
+        });
+        const body = await response.text();
+        if (!response.ok) {
+            let hint = '';
+            if (/api.?key/i.test(body)) hint = ' (check GEMINI_API_KEY in .env)';
+            if (/free tier/i.test(body)) hint = ' (free plan limit is over for this model)';
+            const details = body.replace(/\s+/g, ' ').slice(0, 200);
+            const error = new Error(`Gemini error ${response.status}${hint}: ${details}`);
+            throw Object.assign(error, { status: response.status });
+        }
+        const result = JSON.parse(body);
+        const text = (result.steps || [])
+            .filter((step) => step.type === 'model_output')
+            .flatMap((step) => step.content || [])
+            .filter((part) => part.type === 'text')
+            .map((part) => part.text)
+            .join('');
+        if (result.status !== 'completed' || !text) {
+            throw new Error(`Gemini gave no answer (status: ${result.status})`);
+        }
+        return { ...cleanAnswer(JSON.parse(text), people, sentAt, areas), model };
+    }
+
+    // audio: { data: <base64>, mimetype }
+    return async function readVoice(audio, info) {
+        const models = [model, ...BACKUP_MODELS.filter((m) => m !== model)];
+        let lastError;
+        for (const name of models) {
+            try {
+                return await ask(name, audio, info);
+            } catch (error) {
+                if (!isBusy(error)) throw error;
+                lastError = error;
+            }
+        }
+        throw lastError;
+    };
+}
+
+module.exports = { createVoiceReader };

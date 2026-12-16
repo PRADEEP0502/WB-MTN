@@ -1,0 +1,60 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const wwebjs = require('whatsapp-web.js');
+const { enforceReadOnly, allowPhotoTo, sendGroupPhoto } = require('../src/read-only');
+const { loadPendingPhoto } = require('../src/config');
+const { buildPendingHtml } = require('../src/pending-photo');
+const { buildPendingText, parsePendingText } = require('../src/list');
+
+enforceReadOnly();
+
+test('pending photo: numbers match the caption, text is escaped', () => {
+    const now = new Date(2026, 11, 16, 19, 0);
+    const tasks = [
+        { assignee: 'VT', task_text: 'Change <gasket>', due_date: '2026-12-14', area: 'V3 mechine' },
+        { assignee: 'Arun', task_text: 'Clean filter', due_date: '2026-12-16' },
+        { assignee: 'VT', task_text: 'Oil check', due_date: '2026-12-16' },
+    ];
+    const html = buildPendingHtml(tasks, now);
+    assert.match(html, /16\.12\.26 · 7:00 PM/);
+    assert.match(html, /<b>3<\/b>pending · <span class="late">1 late<\/span>/);
+    assert.match(html, /Change &lt;gasket&gt;/);
+    assert.match(html, /Late 2 days/);
+    // Arun comes first (sorted), so VT's tasks are 2 and 3, as in the caption.
+    assert.match(html, /<span class="no">2<\/span><div class="text">Change &lt;gasket&gt;/);
+    const items = parsePendingText(buildPendingText(tasks, '2026-12-16'));
+    assert.deepEqual(items.map((i) => [i.number, i.text]), [[1, 'Clean filter'], [2, 'Change <gasket>'], [3, 'Oil check']]);
+    assert.match(buildPendingHtml([], now), /Nothing is pending/);
+});
+
+test('pending photo settings', () => {
+    const old = { ...process.env };
+    try {
+        delete process.env.PENDING_PHOTO_GROUP;
+        assert.equal(loadPendingPhoto(['a@g.us']), null);
+        process.env.PENDING_PHOTO_GROUP = 'a@g.us';
+        delete process.env.PENDING_PHOTO_TIMES;
+        assert.deepEqual(loadPendingPhoto(['a@g.us']), { groupId: 'a@g.us', times: ['07:00', '19:00'] });
+        assert.throws(() => loadPendingPhoto(['b@g.us']), /WA_GROUP_IDS/);
+        process.env.PENDING_PHOTO_TIMES = '7:00,25:00';
+        assert.throws(() => loadPendingPhoto(['a@g.us']), /25:00/);
+    } finally {
+        process.env = old;
+    }
+});
+
+test('read-only guard: only a PNG photo to the allowed group', async () => {
+    const sent = [];
+    const client = Object.create(wwebjs.Client.prototype);
+    client.pupPage = { evaluate: async (...args) => { sent.push(args); return null; } };
+    const png = new wwebjs.MessageMedia('image/png', 'AAAA', 'p.png');
+    assert.throws(() => client.sendMessage('x@g.us', 'hi'), /read-only/);
+    await assert.rejects(sendGroupPhoto(client, 'x@g.us', png, 'c'), /not allowed/);
+    allowPhotoTo('x@g.us');
+    await assert.rejects(sendGroupPhoto(client, 'x@g.us', 'hello', 'c'), /PNG/);
+    await assert.rejects(sendGroupPhoto(client, 'x@g.us', new wwebjs.MessageMedia('image/jpeg', 'A'), 'c'), /PNG/);
+    await sendGroupPhoto(client, 'x@g.us', png, 'c');
+    assert.ok(sent.length >= 1);
+});

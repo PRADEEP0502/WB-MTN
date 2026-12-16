@@ -1,0 +1,235 @@
+'use strict';
+
+const cron = require('node-cron');
+const { loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadGroupIds, loadPeople } = require('./config');
+const { parseAreas } = require('./areas');
+const { openDb } = require('./db');
+const { createExporter } = require('./pmi-export');
+const { createTodoist } = require('./todoist');
+const { createTracker } = require('./tracker');
+const { createClient, startClient, closeClient } = require('./wa-client');
+const { toPlainMessage, downloadVoice, groupIdOf } = require('./wa-message');
+const { createVoiceReader } = require('./voice');
+const { createPendingPhoto } = require('./pending-photo');
+const { allowPhotoTo } = require('./read-only');
+
+const CATCH_UP_LIMIT = 300; // messages to look back through, per group
+
+async function main() {
+    const groupIds = loadGroupIds();
+    const todoist = createTodoist(loadToken());
+    const people = loadPeople();
+    const senderNames = loadSenderNames();
+    const photo = loadPendingPhoto(groupIds);
+
+    // Stop now if the token or a section ID is wrong, not at the first task.
+    const sectionIds = new Set((await todoist.listSections()).map((s) => String(s.id)));
+    const wrong = people.find((p) => !sectionIds.has(p.section));
+    if (wrong) {
+        throw new Error(`Section ID for "${wrong.name}" is not in your Todoist. Run: npm run sections`);
+    }
+
+    // Machines and places. Read again every hour, so new machines in Todoist are found.
+    const areaProject = loadAreaProject();
+    let areaList = [];
+    async function loadAreas() {
+        if (!areaProject) return;
+        try {
+            const [tasks, sections] = await Promise.all([
+                todoist.listTasks(areaProject),
+                todoist.listSections(),
+            ]);
+            areaList = parseAreas(tasks, sections.filter((s) => String(s.project_id) === areaProject));
+        } catch (error) {
+            console.error('[Error] Could not read machines from Todoist:', error.message);
+        }
+    }
+    await loadAreas();
+    if (areaProject) console.log(`Machines and places from Todoist: ${areaList.length}`);
+    const areas = () => areaList;
+
+    const db = openDb();
+    const exportTasks = createExporter({ db, people, groupIds });
+    const client = createClient();
+
+    const gemini = loadGemini();
+    let readVoice = null;
+    if (gemini.apiKey) {
+        const askGemini = createVoiceReader({ ...gemini, people, areas });
+        readVoice = async (voiceId, info) => askGemini(await downloadVoice(client, voiceId), info);
+    } else {
+        console.log('GEMINI_API_KEY is empty in .env, so voice messages are not analyzed.');
+    }
+    const tracker = createTracker({ db, todoist, people, readVoice, areas });
+
+    // One job at a time, so a "done" reply never overtakes its task.
+    let queue = Promise.resolve();
+    function enqueue(job) {
+        queue = queue.then(job).then(exportTasks).catch((error) => console.error('[Error]', error.message));
+        return queue;
+    }
+
+    // Messages sent while the bot was off are read from this time onwards.
+    // For a group seen for the first time, old history is not imported.
+    const startedAt = Math.floor(Date.now() / 1000);
+    const lastSeen = db.prepare('SELECT timestamp FROM last_seen WHERE group_id = ?');
+    const remember = db.prepare('INSERT OR IGNORE INTO last_seen (group_id, timestamp) VALUES (?, ?)');
+    const since = new Map();
+    for (const id of groupIds) {
+        since.set(id, lastSeen.get(id)?.timestamp ?? startedAt);
+        remember.run(id, startedAt);
+    }
+
+    const handled = new Set();
+    async function handle(msg) {
+        if (handled.has(msg.id.id)) return;
+        await tracker.handle(await toPlainMessage(client, msg, people, senderNames));
+        handled.add(msg.id.id);
+    }
+
+    async function catchUp() {
+        for (const id of groupIds) {
+            try {
+                const chat = await client.getChatById(id);
+                const messages = await chat.fetchMessages({ limit: CATCH_UP_LIMIT });
+                messages.sort((a, b) => a.timestamp - b.timestamp);
+                for (const msg of messages) {
+                    if (msg.timestamp >= since.get(id)) await handle(msg);
+                }
+            } catch (error) {
+                console.error(`[Error] Could not read group ${id}: ${error.message}`);
+                if (isDeadPage(error)) restartWhatsApp(error.message); // not awaited: we are in the queue
+            }
+        }
+    }
+
+    let closing = false;
+    const isDeadPage = (error) =>
+        /detached Frame|Target closed|Session closed|Execution context was destroyed|Protocol error/i.test(error?.message || '');
+    async function stop(code) {
+        if (closing) return;
+        closing = true;
+        await closeClient(client);
+        db.close();
+        process.exit(code);
+    }
+    process.on('SIGINT', () => {
+        console.log('\nStopping...');
+        stop(0);
+    });
+
+    client.on('message_create', (msg) => {
+        if (!groupIds.includes(groupIdOf(msg))) return;
+        enqueue(() => handle(msg));
+    });
+    client.on('auth_failure', (message) => {
+        console.error('Login failed:', message);
+        stop(1);
+    });
+    client.on('disconnected', (reason) => {
+        console.error(`WhatsApp disconnected (${reason}). Start the bot again with: npm start`);
+        stop(1);
+    });
+    client.once('ready', async () => {
+        console.log(`Bot is running. Watching ${groupIds.length} group(s). Press Ctrl+C to stop.`);
+        await enqueue(catchUp);
+        await enqueue(() => tracker.retryVoice({ now: true }));
+        await enqueue(() => tracker.checkTodoist());
+        tracker.logOverdue();
+        // Messages from the offline time can arrive a little late. Look once more.
+        setTimeout(() => enqueue(catchUp), 60000);
+    });
+
+    let ready = false;
+    client.once('ready', () => {
+        ready = true;
+    });
+
+    // After the PC sleeps, WhatsApp often reloads its page and the bot loses it.
+    // Then no message arrives and nothing can be sent. Start WhatsApp again and
+    // read the messages that were missed.
+    let restarting = null;
+    function restartWhatsApp(reason) {
+        if (restarting || closing) return restarting;
+        restarting = (async () => {
+            console.log(`WhatsApp page stopped working (${reason}). Starting it again...`);
+            ready = false;
+            await closeClient(client);
+            await startClient(client);
+            ready = true;
+            console.log('WhatsApp is working again.');
+            enqueue(catchUp);
+        })()
+            .catch((error) => {
+                console.error('Could not start WhatsApp again:', error?.message || error);
+                stop(1);
+            })
+            .finally(() => {
+                restarting = null;
+            });
+        return restarting;
+    }
+
+    // True if the WhatsApp page answers and the library is loaded in it.
+    async function pageWorks() {
+        let timer;
+        const limit = new Promise((resolve) => {
+            timer = setTimeout(() => resolve(false), 20000);
+        });
+        const check = client.pupPage.evaluate(() => Boolean(window.WWebJS)).catch(() => false);
+        const result = await Promise.race([check, limit]);
+        clearTimeout(timer);
+        return result;
+    }
+
+    async function checkPage() {
+        if (!ready || restarting || closing) return;
+        if (await pageWorks()) return;
+        // A normal page reload takes a few seconds. Look again before starting again.
+        await new Promise((resolve) => setTimeout(resolve, 30000));
+        if (ready && !restarting && !closing && !(await pageWorks())) restartWhatsApp('no answer');
+    }
+    cron.schedule('0 * * * *', async () => {
+        // Finds messages that did not arrive live, for example after the PC was asleep.
+        if (ready) await enqueue(catchUp);
+        await enqueue(() => tracker.checkTodoist());
+        await loadAreas();
+        tracker.logOverdue();
+    });
+    cron.schedule('*/5 * * * *', () => {
+        checkPage().catch((error) => console.error('[Error]', error.message));
+        enqueue(() => tracker.retryVoice());
+        enqueue(() => tracker.sync());
+    });
+
+    // Pending work photo at fixed times, Monday to Saturday (not Sunday).
+    if (photo) {
+        allowPhotoTo(photo.groupId);
+        const sendPendingPhoto = createPendingPhoto({ client, db, groupId: photo.groupId });
+        for (const time of photo.times) {
+            const [h, m] = time.split(':').map(Number);
+            cron.schedule(`${m} ${h} * * 1-6`, async () => {
+                if (restarting) await restarting;
+                if (ready && !(await pageWorks())) await restartWhatsApp('no answer');
+                if (!ready) return;
+                // After the latest messages are read, so a task done just now is not in the list.
+                enqueue(catchUp).then(() => enqueue(() => sendPendingPhoto()));
+            });
+        }
+        console.log(`Pending work photo: ${photo.times.join(' and ')} (Monday to Saturday).`);
+    }
+
+    console.log('Starting WhatsApp (read-only). This can take up to a minute...');
+    try {
+        await startClient(client);
+    } catch (error) {
+        if (closing) return;
+        console.error('Could not start WhatsApp:', error?.message || error);
+        await stop(1);
+    }
+}
+
+main().catch((error) => {
+    console.error('Error:', error.message);
+    process.exitCode = 1;
+});
