@@ -105,7 +105,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             const area = (task.area && areaByName(task.area, list)) || findArea(task.task_text, list);
             // The machine as said ("S3"), else the short name of the place ("6T").
             const machine = task.machine || (area ? shortAreaName(area.name) : '');
-            const title = buildTitle(new Date(task.assigned_at), task.task_text, machine);
+            const title = buildTitle(new Date(task.assigned_at), task.task_text, machine, task.id);
             const details = {
                 title,
                 // Who gave the work (text or voice message).

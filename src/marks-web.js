@@ -4,7 +4,7 @@
 
 const crypto = require('crypto');
 const http = require('http');
-const { formatDuration, toIsoDate, toShortDate, taskMs } = require('./parse');
+const { formatDuration, toIsoDate, toShortDate, taskMs, taskNo } = require('./parse');
 const { buildPendingText } = require('./list');
 const { weekWork, openWeeks, addDays, MAX_MARK } = require('./marks');
 const { buildDashboard, RECENT_DAYS } = require('./dashboard');
@@ -363,8 +363,8 @@ ${shown.map((w) => {
 <button>Show</button></form>
 <section class="card"><h2>${total} task${total === 1 ? '' : 's'}${total > rows.length ? html` <span class="soft">(first ${rows.length} shown)</span>` : ''}</h2>
 ${rows.length === 0 ? html`<p class="soft">No task matches.</p>` : html`<div class="scroll"><table>
-<tr><th>Task</th><th>Person</th><th>Machine</th><th>Given</th><th>Target</th><th>Status</th><th>Time taken</th></tr>
-${rows.map((t) => html`<tr><td><a href="/task?id=${t.id}">${t.task_text}</a></td><td style="white-space:nowrap">${t.assignee}</td><td style="white-space:nowrap">${t.area || '-'}</td>
+<tr><th>ID</th><th>Task</th><th>Person</th><th>Machine</th><th>Given</th><th>Target</th><th>Status</th><th>Time taken</th></tr>
+${rows.map((t) => html`<tr><td class="soft">${taskNo(t.id)}</td><td><a href="/task?id=${t.id}">${t.task_text}</a></td><td style="white-space:nowrap">${t.assignee}</td><td style="white-space:nowrap">${t.area || '-'}</td>
 <td style="white-space:nowrap">${toShortDate(toIsoDate(new Date(t.assigned_at)))}</td><td style="white-space:nowrap">${toShortDate(t.due_date)}</td>
 <td>${pill(t.state)}</td><td style="white-space:nowrap">${t.state.startsWith('done') ? formatDuration(taskMs(t)) : '-'}</td></tr>`)}
 </table></div>`}</section>`, user, { active: 'tasks', title: 'All tasks' });
@@ -376,7 +376,7 @@ ${rows.map((t) => html`<tr><td><a href="/task?id=${t.id}">${t.task_text}</a></td
         const state = insights.stateOf(t, toIsoDate(now()));
         const done = state.startsWith('done');
         const row = (name, value) => html`<dt>${name}</dt><dd>${value}</dd>`;
-        return view(html`<div class="head"><div><p class="soft"><a href="/tasks">All tasks</a></p><h1>Task ${t.id}</h1></div></div>
+        return view(html`<div class="head"><div><p class="soft"><a href="/tasks">All tasks</a></p><h1>Task ${taskNo(t.id)}</h1></div></div>
 <section class="card"><p style="font-size:1.1rem">${t.task_text}</p><dl class="info">
 ${row('Status', pill(state))}
 ${row('Person', html`<a class="name-link" href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`)}
@@ -388,7 +388,7 @@ ${row('Done on', done ? when(t.completed_at) : '-')}
 ${row('Done by', done ? t.completed_by || '-' : '-')}
 ${row(done ? 'Time taken' : 'Open for', `${formatDuration(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} (office hours)`)}
 ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/task/${t.todoist_task_id}">Open in Todoist</a>` : 'Not in Todoist yet')}
-</dl></section>`, user, { active: 'tasks', title: `Task ${t.id}` });
+</dl></section>`, user, { active: 'tasks', title: `Task ${taskNo(t.id)}` });
     }
 
     function machinesPage(user) {

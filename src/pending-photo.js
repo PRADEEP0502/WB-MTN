@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { MessageMedia } = require('whatsapp-web.js');
 const { numberPending } = require('./list');
-const { toIsoDate, toShortDate } = require('./parse');
+const { toIsoDate, toShortDate, taskNo } = require('./parse');
 const { sendGroupPhoto } = require('./read-only');
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -59,6 +59,7 @@ const PHOTO_STYLE = `
 #card tr.person td { background: #f3f3f3; font-weight: 700; font-size: 15px; color: #111; border-bottom: 1.5px solid #cfcfcf; }
 #card tr.person td span { color: #777; font-weight: 400; }
 #card td.no { width: 44px; font-weight: 800; color: #e10600; font-size: 17px; }
+#card .tid { color: #888; font-size: 12px; margin-top: 2px; }
 #card td.mc { width: 150px; color: #333; }
 #card td.mc.none { color: #aaa; }
 #card td.due { width: 96px; white-space: nowrap; color: #333; }
@@ -89,7 +90,7 @@ function photoCard(tasks, now) {
     const rows = numberPending(tasks)
         .map(({ name, tasks: own }) => [
             `<tr class="person"><td colspan="5">${esc(name)} <span>· ${own.length} work${own.length === 1 ? '' : 's'}</span></td></tr>`,
-            ...own.map((t) => `<tr><td class="no">${t.number}</td><td>${esc(t.task_text)}</td>`
+            ...own.map((t) => `<tr><td class="no">${t.number}</td><td>${esc(t.task_text)}${t.id ? `<div class="tid">ID ${taskNo(t.id)}</div>` : ''}</td>`
                 + `<td class="mc${t.area ? '' : ' none'}">${t.area ? esc(areaLabel(t.area)) : '—'}</td>`
                 + `<td class="due">${toShortDate(t.due_date)}</td><td class="st">${status(t)}</td></tr>`),
         ].join('\n'))
