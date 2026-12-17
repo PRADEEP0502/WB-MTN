@@ -71,7 +71,9 @@ function parsePeople(json) {
             .flat()
             .map((word) => String(word).trim())
             .filter(Boolean);
-        return { name: name.replace(/^@/, '').trim(), section, phones, spoken, empCode };
+        // Their Todoist login (Gmail) or Todoist name: tasks are assigned to them.
+        const todoist = String(entry.todoist || '').trim();
+        return { name: name.replace(/^@/, '').trim(), section, phones, spoken, empCode, todoist };
     });
     if (people.length === 0) throw new Error('config.json has no people in it');
     return people;

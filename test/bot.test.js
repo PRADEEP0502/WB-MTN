@@ -100,7 +100,7 @@ function setup({ readVoice, areas } = {}) {
         getTask: async () => state.remote,
     };
     const db = openDb(':memory:');
-    const tracker = createTracker({ db, todoist, people, readVoice, areas, assigneeId: () => assigneeIdForTest, log: () => {} });
+    const tracker = createTracker({ db, todoist, people, readVoice, areas, assigneeId: (person) => (typeof assigneeIdForTest === 'function' ? assigneeIdForTest(person) : assigneeIdForTest), log: () => {} });
     const start = assigned.getTime() / 1000;
     const msg = (id, body, hours = 0, quotedId = null, groupId = 'g') => ({
         id, groupId, body, quotedId, sender: 'HOD', timestamp: start + hours * 3600, mentions: [],
@@ -579,4 +579,41 @@ test('ID codes: 1001s starts a task, 1001D (alone or as a reply) completes it', 
     await tracker.handle(msg('m5', '1002d', 3));
     assert.equal(row(2).status, 'completed');
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 2);
+});
+
+test('a task is assigned to the person who must do it, if their Todoist login is known', async () => {
+    assigneeIdForTest = (person) => ({ RK: 'U-RK' })[person] || 'U-BOSS';
+    try {
+        const { calls, tracker, msg } = setup();
+        await tracker.handle(msg('m1', '@RK get key by 08.12.26'));
+        await tracker.handle(msg('m2', '@VT oil check by 08.12.26'));
+        assert.deepEqual(calls.map(([, d]) => [d.label, d.responsibleUid]), [['RK', 'U-RK'], ['VT', 'U-BOSS']]);
+    } finally {
+        assigneeIdForTest = null;
+    }
+});
+
+test('tasks assigned by hand in Todoist are imported; done there is counted', async () => {
+    const { db, tracker } = setup();
+    let remote = [
+        { id: 'X1', content: '15.12.26,IR3,IR3 machine is not working, IDD:', responsible_uid: 'U-RK', assigned_by_uid: 'U-B',
+          added_at: '2026-12-15T04:00:00Z', due: { date: '2026-12-16' }, parent_id: null, checked: false },
+        { id: 'X2', content: '* **STENTER -1**', responsible_uid: 'U-RK', added_at: '2026-12-15T04:00:00Z' },
+        { id: 'X3', content: 'not our team', responsible_uid: 'U-OTHER', added_at: '2026-12-15T04:00:00Z' },
+    ];
+    const t2 = createTracker({
+        db, people, log: () => {},
+        todoist: { listTasks: async () => remote, getTask: async () => ({ checked: true, completed_at: '2026-12-15T10:00:00Z', completed_by_uid: 'U-RK' }) },
+        memberName: (uid) => ({ 'U-B': 'Boss', 'U-RK': 'RK Todoist' })[uid] || null,
+    });
+    void tracker;
+    const personOf = (uid) => (uid === 'U-RK' ? 'RK' : null);
+    await t2.importTodoist({ projectId: 'p', groupId: 'g', personOf });
+    await t2.importTodoist({ projectId: 'p', groupId: 'g', personOf }); // only once
+    const rows = db.prepare('SELECT * FROM tasks').all();
+    assert.deepEqual(rows.map((t) => [t.assignee, t.task_text, t.due_date, t.assigned_by, t.todoist_task_id, t.status]),
+        [['RK', 'IR3,IR3 machine is not working', '2026-12-16', 'Boss', 'X1', 'pending']]);
+    await t2.checkTodoist();
+    const done = db.prepare('SELECT status, completed_by FROM tasks').get();
+    assert.deepEqual([done.status, done.completed_by], ['completed', 'RK Todoist']);
 });

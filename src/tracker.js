@@ -35,8 +35,9 @@ const VOICE_MAX_AGE = 7 * 24 * 60 * MINUTE;
 // Only the caption check: pending-photo.js needs nothing from the tracker.
 const { isPhotoCaption } = require('./pending-photo');
 
-// assigneeId() gives the Todoist user that every task is assigned to, or null.
-function createTracker({ db, todoist, people, readVoice, areas = () => [], assigneeId = () => null, log = console.log }) {
+// assigneeId(person) gives the Todoist user that the task is assigned to, or null.
+// memberName(uid) gives the name of a Todoist project member.
+function createTracker({ db, todoist, people, readVoice, areas = () => [], assigneeId = () => null, memberName = () => null, log = console.log }) {
     const sql = {
         insert: db.prepare(`INSERT OR IGNORE INTO tasks
             (wa_msg_id, group_id, assignee, task_text, assigned_at, due_date, assigned_by)
@@ -56,6 +57,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         list: db.prepare('SELECT * FROM lists WHERE group_id = ? AND wa_msg_id = ?'),
         lastList: db.prepare(`SELECT * FROM lists WHERE group_id = ? AND person = ?
             AND sent_at BETWEEN ? AND ? ORDER BY sent_at DESC LIMIT 1`),
+        byTodoistId: db.prepare('SELECT id FROM tasks WHERE todoist_task_id = ?'),
+        setImported: db.prepare('UPDATE tasks SET todoist_task_id = ?, area = ? WHERE group_id = ? AND wa_msg_id = ?'),
         byId: db.prepare('SELECT * FROM tasks WHERE id = ? AND group_id = ?'),
         start: db.prepare(`UPDATE tasks SET started_at = ?, started_by = ?
             WHERE id = ? AND status = 'pending' AND started_at IS NULL`),
@@ -120,7 +123,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
                 sectionId: person.section,
                 dueDate: task.due_date,
                 label: task.assignee,
-                ...(assigneeId() && { responsibleUid: assigneeId() }),
+                ...(assigneeId(task.assignee) && { responsibleUid: assigneeId(task.assignee) }),
             };
             let created;
             try {
@@ -176,6 +179,36 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         }
     }
 
+    // Tasks made by hand in Todoist (in projectId) and assigned there to a team
+    // member. They are saved like WhatsApp tasks, so the photo and the marks page
+    // count them. personOf(uid) gives the team name, or null.
+    async function importTodoist({ projectId, groupId, personOf }) {
+        let remote;
+        try {
+            remote = await todoist.listTasks(projectId);
+        } catch (error) {
+            log(`[Todoist] Could not read tasks to import: ${error.message}`);
+            return;
+        }
+        const headers = new Map(areas().map((a) => [a.id, a.name]));
+        for (const t of remote) {
+            const person = personOf(t.responsible_uid);
+            if (!person || t.checked || /^\*\s/.test(t.content) || sql.byTodoistId.get(String(t.id))) continue;
+            const added = new Date(t.added_at || Date.now());
+            // "15.12.26,IR3,IR3 not working, IDD:" -> "IR3,IR3 not working"
+            const text = String(t.content)
+                .replace(/^\s*(?:\d{4},\s*)?\d{1,2}\.\d{1,2}\.\d{2,4}\s*,\s*/, '')
+                .replace(/,?\s*IDD:.*$/i, '')
+                .trim() || t.content;
+            const due = /^\d{4}-\d\d-\d\d/.test(t.due?.date || '') ? t.due.date.slice(0, 10) : nextDay(added);
+            const by = memberName(t.assigned_by_uid || t.added_by_uid) || 'Todoist';
+            const place = `todoist:${t.id}`;
+            sql.insert.run(place, groupId, person, text, added.toISOString(), due, by);
+            sql.setImported.run(String(t.id), headers.get(String(t.parent_id)) || null, groupId, place);
+            log(`[Todoist] Imported for ${person} (assigned in Todoist by ${by}): ${text}`);
+        }
+    }
+
     // "1001s" / "1001d" in a message, alone or as a reply. True if one was used.
     function useIdCodes(message, at) {
         const found = parseIdCodes(message.body)
@@ -216,7 +249,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
                 log(`[Todoist] Deleted there, not counted any more: ${task.task_text}`);
             } else if (remote.checked) {
                 const at = new Date(remote.completed_at || Date.now()).toISOString();
-                sql.complete.run(at, 'Todoist', task.id);
+                sql.complete.run(at, memberName(remote.completed_by_uid) || 'Todoist', task.id);
                 sql.setClosed.run(task.id);
                 log(`[Todoist] Completed there by hand: ${task.task_text}`);
             }
@@ -545,7 +578,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         }
     }
 
-    return { handle, sync, retryVoice, checkTodoist, logOverdue, linkPhoto };
+    return { handle, sync, retryVoice, checkTodoist, importTodoist, logOverdue, linkPhoto };
 }
 
 module.exports = { createTracker };

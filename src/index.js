@@ -48,16 +48,30 @@ async function main() {
     if (areaProject) console.log(`Machines and places from Todoist: ${areaList.length}`);
     const areas = () => areaList;
 
-    // Every task is assigned (in Todoist) to one member of the area project.
+    // In Todoist a task is assigned to the person who must do it ("todoist" in
+    // config.json: their Gmail or Todoist name), else to TODOIST_ASSIGNEE.
     let assignee = null;
+    const personUid = new Map();
+    const memberNames = new Map();
     const assigneeName = loadTodoistAssignee();
-    if (assigneeName && areaProject) {
+    if (areaProject && (assigneeName || people.some((p) => p.todoist))) {
         try {
             const members = await todoist.listCollaborators(areaProject);
-            const wanted = assigneeName.toLowerCase();
-            assignee = members.find((m) => [m.name, m.email].some((v) => String(v || '').toLowerCase() === wanted)) || null;
-            if (assignee) console.log(`Todoist tasks are assigned to: ${assignee.name}`);
-            else console.error(`[Error] TODOIST_ASSIGNEE "${assigneeName}" is not a member of the Todoist project.`);
+            for (const m of members) memberNames.set(String(m.id), m.name);
+            const findMember = (wanted) =>
+                members.find((m) => [m.name, m.email].some((v) => String(v || '').toLowerCase() === wanted.toLowerCase()));
+            if (assigneeName) {
+                assignee = findMember(assigneeName) || null;
+                if (!assignee) console.error(`[Error] TODOIST_ASSIGNEE "${assigneeName}" is not a member of the Todoist project.`);
+            }
+            for (const p of people.filter((x) => x.todoist)) {
+                const member = findMember(p.todoist);
+                if (member) personUid.set(p.name, member.id);
+                else console.error(`[Error] config.json: Todoist login of ${p.name} is not a member of the Todoist project.`);
+            }
+            const own = people.filter((p) => personUid.has(p.name)).map((p) => p.name);
+            if (own.length) console.log(`Todoist tasks are assigned to the person: ${own.join(', ')}`);
+            if (assignee) console.log(`Other Todoist tasks are assigned to: ${assignee.name}`);
         } catch (error) {
             console.error('[Error] Could not read the Todoist project members:', error.message);
         }
@@ -75,7 +89,17 @@ async function main() {
     } else {
         console.log('GEMINI_API_KEY is empty in .env, so voice messages are not analyzed.');
     }
-    const tracker = createTracker({ db, todoist, people, readVoice, areas, assigneeId: () => assignee?.id ?? null });
+    const tracker = createTracker({
+        db, todoist, people, readVoice, areas,
+        assigneeId: (person) => personUid.get(person) ?? assignee?.id ?? null,
+        memberName: (uid) => memberNames.get(String(uid)) || null,
+    });
+    // Tasks assigned by hand in Todoist to a team member (see "todoist" in config.json).
+    const personOfUid = (uid) => [...personUid].find(([, id]) => String(id) === String(uid))?.[0] || null;
+    const importTodoist = () =>
+        personUid.size && areaProject
+            ? tracker.importTodoist({ projectId: areaProject, groupId: photo?.groupId || groupIds[0], personOf: personOfUid })
+            : null;
 
     // One job at a time, so a "done" reply never overtakes its task.
     let queue = Promise.resolve();
@@ -150,6 +174,7 @@ async function main() {
         await enqueue(catchUp);
         await enqueue(() => tracker.retryVoice({ now: true }));
         await enqueue(() => tracker.checkTodoist());
+        await enqueue(importTodoist);
         tracker.logOverdue();
         // Messages from the offline time can arrive a little late. Look once more.
         setTimeout(() => enqueue(catchUp), 60000);
@@ -233,6 +258,9 @@ async function main() {
         checkPage().catch((error) => console.error('[Error]', error.message));
         enqueue(() => tracker.retryVoice());
         enqueue(() => tracker.sync());
+        // Done or deleted in Todoist, and new tasks assigned there.
+        enqueue(() => tracker.checkTodoist());
+        enqueue(importTodoist);
     });
 
     // Pending work photo at fixed times, Monday to Saturday (not Sunday).
@@ -249,7 +277,10 @@ async function main() {
                 if (ready && !(await pageWorks())) await restartWhatsApp('no answer');
                 if (!ready) return;
                 // After the latest messages are read, so a task done just now is not in the list.
-                enqueue(catchUp).then(() => enqueue(() => sendPendingPhoto()));
+                enqueue(catchUp)
+                    .then(() => enqueue(() => tracker.checkTodoist()))
+                    .then(() => enqueue(importTodoist))
+                    .then(() => enqueue(() => sendPendingPhoto()));
             });
         }
         console.log(`Pending work photo: ${photo.times.join(' and ')} (Monday to Saturday).`);
