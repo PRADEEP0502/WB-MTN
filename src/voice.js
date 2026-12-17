@@ -49,6 +49,7 @@ function buildPrompt(people, words, sentAt, isReply, areas = []) {
         '- tasks.people: names from the list above, spelled exactly as in the list. If no name is spoken, or it is not clearly someone in the list, leave it empty. Never guess.',
         '- tasks.heard_name: the name as you heard it, or empty.',
         '- tasks.text: the work in simple English, in one line, starting with the work. Also give every detail that was said: machine, place, company, numbers, and the problem or reason. Leave out the name of the person who must do it, the target date, polite words, and remarks about a photo. Do not add anything that was not said.',
+        '- tasks.machine: the machine name or number as it was said, short, like "5T", "V3", "S3" or "Stenter 1". Empty if no machine is said.',
         '- tasks.due_date: the target date as YYYY-MM-DD, or empty if no date or day is spoken.',
         ...(areas.length
             ? [`- tasks.area: the machine or place from the list above that the work is for, spelled exactly as in the list. "${NO_AREA}" if none is said or it is not clear. Never guess.`]
@@ -74,12 +75,13 @@ function buildSchema(people, areas = []) {
                         },
                         heard_name: text,
                         text,
+                        machine: text,
                         due_date: text,
                         ...(areas.length && {
                             area: { type: 'string', enum: [...areas.map((a) => a.name), NO_AREA] },
                         }),
                     },
-                    required: ['people', 'heard_name', 'text', 'due_date', ...(areas.length ? ['area'] : [])],
+                    required: ['people', 'heard_name', 'text', 'machine', 'due_date', ...(areas.length ? ['area'] : [])],
                 },
             },
         },
@@ -107,6 +109,7 @@ function cleanAnswer(answer, people, sentAt, areas = []) {
             text: t.text.replace(/\s+/g, ' ').trim(),
             dueDate: isRealDate(t.due_date) && t.due_date >= toIsoDate(sentAt) ? t.due_date : null,
             area: areaNames.has(t.area) ? t.area : null,
+            machine: String(t.machine || '').replace(/\s+/g, ' ').trim().slice(0, 30),
         }));
     return { transcript: answer.transcript.trim(), completed: answer.completed === true, tasks };
 }

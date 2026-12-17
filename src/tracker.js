@@ -20,7 +20,7 @@ const {
     normalize,
     parsePendingText,
 } = require('./list');
-const { areaByName, findArea } = require('./areas');
+const { areaByName, findArea, shortAreaName } = require('./areas');
 
 const MINUTE = 60000;
 const NAME_AFTER_VOICE = 5 * MINUTE;
@@ -63,6 +63,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], log =
         unsynced: db.prepare(`SELECT * FROM tasks WHERE todoist_task_id IS NULL
             OR (status = 'completed' AND todoist_closed = 0) ORDER BY id`),
         setTodoistId: db.prepare('UPDATE tasks SET todoist_task_id = ? WHERE id = ?'),
+        setMachine: db.prepare('UPDATE tasks SET machine = ? WHERE group_id = ? AND wa_msg_id = ?'),
         setArea: db.prepare(`UPDATE tasks SET area = ?
             WHERE group_id = ? AND wa_msg_id = ? AND area IS NULL`),
         setCommented: db.prepare('UPDATE tasks SET todoist_commented = 1 WHERE id = ?'),
@@ -97,11 +98,13 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], log =
         if (!taskId) {
             const person = people.find((p) => p.name === task.assignee);
             if (!person) throw new Error(`"${task.assignee}" is no longer in config.json`);
-            const title = buildTitle(new Date(task.assigned_at), task.task_text, task.due_date);
             const voice = sql.voice.get(task.group_id, task.wa_msg_id.split('#')[0]);
             // A task for a machine goes under that machine's header task.
             const list = areas();
             const area = (task.area && areaByName(task.area, list)) || findArea(task.task_text, list);
+            // The machine as said ("S3"), else the short name of the place ("6T").
+            const machine = task.machine || (area ? shortAreaName(area.name) : '');
+            const title = buildTitle(new Date(task.assigned_at), task.task_text, machine, task.due_date);
             const details = {
                 title,
                 // Who gave the work in a voice message.
@@ -240,6 +243,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], log =
                 sql.insert.run(placeId(messageId, i), groupId, name, task.text, voice.sent_at, dueDate, voice.sender);
             }
             if (task.area) sql.setArea.run(task.area, groupId, placeId(messageId, i));
+            if (task.machine) sql.setMachine.run(task.machine, groupId, placeId(messageId, i));
         });
         if (voice.done_at) {
             for (const task of tasksOf(groupId, messageId)) {

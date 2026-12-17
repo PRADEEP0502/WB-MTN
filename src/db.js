@@ -104,7 +104,7 @@ function openDb(file = DB_FILE) {
     db.exec(SCHEMA);
     // Databases made by the first version do not have these columns.
     const columns = db.all('PRAGMA table_info(tasks)').map((c) => c.name);
-    for (const name of ['assigned_by', 'completed_by', 'area']) {
+    for (const name of ['assigned_by', 'completed_by', 'area', 'machine']) {
         if (!columns.includes(name)) db.exec(`ALTER TABLE tasks ADD COLUMN ${name} TEXT`);
     }
 

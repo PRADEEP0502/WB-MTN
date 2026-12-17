@@ -63,4 +63,8 @@ function findArea(text, areas) {
     return found[0] || null;
 }
 
-module.exports = { parseAreas, areaName, areaKey, areaByName, findArea };
+// "6T mechine" -> "6T", "STENTER -1" -> "STENTER -1"
+const shortAreaName = (name) =>
+    name.replace(/\b(?:machine|mechine|machin|mechin|mc|m\/c)\b/gi, ' ').replace(/\s+/g, ' ').trim() || name;
+
+module.exports = { parseAreas, areaName, areaKey, areaByName, findArea, shortAreaName };

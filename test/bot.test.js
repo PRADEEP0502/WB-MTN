@@ -117,7 +117,7 @@ test('task is created once, then closed by a quoted done', async () => {
     await tracker.handle(msg('m3', 'done', 1));
     await tracker.handle(msg('m4', 'done', 1, 'm1', 'other-group'));
     assert.deepEqual(calls, [
-        ['create', { title: '07.12.26, get key, 08.12.26', sectionId: 'sec-vt', dueDate: '2026-12-08', label: 'VT' }],
+        ['create', { title: '07.12.26, get key, IDD: 08.12.26', sectionId: 'sec-vt', dueDate: '2026-12-08', label: 'VT' }],
     ]);
 
     await tracker.handle(msg('m5', 'ok done', 27, 'm1'));
@@ -388,7 +388,7 @@ test('voice: the Gemini request and answer', async (t) => {
         transcript: 'VT, filter clean pannidu',
         completed: false,
         tasks: [
-            { people: ['VT', 'VT', 'Nobody'], heard_name: 'VT', text: ' Clean  filter ', due_date: '2026-12-09', area: '6T mechine' },
+            { people: ['VT', 'VT', 'Nobody'], heard_name: 'VT', text: ' Clean  filter ', machine: ' 6T ', due_date: '2026-12-09', area: '6T mechine' },
             { people: [], heard_name: '', text: 'not a real date', due_date: '2026-11-31', area: 'none' },
             { people: [], heard_name: '', text: 'past date', due_date: '2026-12-01', area: 'Made up' },
         ],
@@ -411,9 +411,9 @@ test('voice: the Gemini request and answer', async (t) => {
     assert.match(sent.input[0].text, /- 6T mechine \(SOFTFLOW\)/);
     assert.deepEqual(sent.response_format.schema.properties.tasks.items.properties.area.enum, ['6T mechine', 'none']);
     assert.deepEqual(answer.tasks, [
-        { people: ['VT'], heardName: 'VT', text: 'Clean filter', dueDate: '2026-12-09', area: '6T mechine' },
-        { people: [], heardName: '', text: 'not a real date', dueDate: null, area: null },
-        { people: [], heardName: '', text: 'past date', dueDate: null, area: null },
+        { people: ['VT'], heardName: 'VT', text: 'Clean filter', dueDate: '2026-12-09', area: '6T mechine', machine: '6T' },
+        { people: [], heardName: '', text: 'not a real date', dueDate: null, area: null, machine: '' },
+        { people: [], heardName: '', text: 'past date', dueDate: null, area: null, machine: '' },
     ]);
 });
 
@@ -484,7 +484,10 @@ test('machines: a task for a machine goes under it in Todoist', async () => {
     assert.deepEqual(areaList.map((a) => [a.name, a.section]), [['6T mechine', 'SOFTFLOW'], ['STENTER -1', 'FINISHING']]);
 
     const { calls, state, tracker, msg, say } = setupVoice(
-        { v1: { tasks: [{ ...job('change the belt', ['VT']), area: '6T mechine' }] } },
+        {
+            v1: { tasks: [{ ...job('change the belt', ['VT']), area: '6T mechine' }] },
+            v2: { tasks: [{ ...job('fix the pipe leak behind S3', ['VT']), area: '6T mechine', machine: 'S3' }] },
+        },
         { areas: () => areaList },
     );
     const where = () => calls.map(([, d]) => [d.parentId, d.sectionId]);
@@ -492,6 +495,12 @@ test('machines: a task for a machine goes under it in Todoist', async () => {
     await tracker.handle(msg('m1', '@VT stenter 1 chain oil'));
     await tracker.handle(msg('m2', '@VT bring the key'));
     assert.deepEqual(where(), [['p6', 'sec-vt'], ['ps1', 'sec-vt'], [undefined, 'sec-vt']]);
+    // Title: date, machine, work. No target date.
+    assert.deepEqual(calls.map(([, d]) => d.title.replace(/^\d\d\.\d\d\.\d\d, /, '').replace(/, IDD: \d\d\.\d\d\.\d\d$/, '')),
+        ['6T, change the belt', 'STENTER -1, stenter 1 chain oil', 'bring the key']);
+    // The machine as it was said comes before the place.
+    await tracker.handle(say('v2', 1));
+    assert.match(calls[3][1].title, /^\d\d\.\d\d\.\d\d, S3, fix the pipe leak behind S3, IDD: \d\d\.\d\d\.\d\d$/);
     assert.equal('parentId' in calls[2][1], false);
 
     void state;
