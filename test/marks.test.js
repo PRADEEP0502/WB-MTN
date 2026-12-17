@@ -155,7 +155,7 @@ test('the web page', async (t) => {
     assert.equal(charts.includes('<script'), false);
     const [, photoPage] = await boss.get('/photo');
     assert.match(photoPage, /PENDING_PHOTO_GROUP is empty/);
-    assert.match(photoPage, /class="no">1</);
+    assert.match(photoPage, /class="no">10\d\d</); // the task ID, not 1, 2, 3
     assert.equal(photoPage.includes('open &#60;b'), false); // target is tomorrow
 
     // The TL sees the team on the dashboard. Others see only themselves.

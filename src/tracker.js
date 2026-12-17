@@ -19,6 +19,7 @@ const {
     splitStatus,
     normalize,
     parsePendingText,
+    parseIdCodes,
 } = require('./list');
 const { areaByName, findArea, shortAreaName } = require('./areas');
 
@@ -55,6 +56,12 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         list: db.prepare('SELECT * FROM lists WHERE group_id = ? AND wa_msg_id = ?'),
         lastList: db.prepare(`SELECT * FROM lists WHERE group_id = ? AND person = ?
             AND sent_at BETWEEN ? AND ? ORDER BY sent_at DESC LIMIT 1`),
+        byId: db.prepare('SELECT * FROM tasks WHERE id = ? AND group_id = ?'),
+        start: db.prepare(`UPDATE tasks SET started_at = ?, started_by = ?
+            WHERE id = ? AND status = 'pending' AND started_at IS NULL`),
+        startNotes: db.prepare(`SELECT * FROM tasks WHERE started_at IS NOT NULL
+            AND started_noted IS NULL AND todoist_task_id IS NOT NULL ORDER BY id`),
+        setStartNoted: db.prepare("UPDATE tasks SET started_noted = '1' WHERE id = ?"),
         complete: db.prepare(`UPDATE tasks SET status = 'completed', completed_at = ?, completed_by = ?
             WHERE id = ? AND status = 'pending'`),
         openInTodoist: db.prepare(`SELECT * FROM tasks
@@ -156,6 +163,39 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
                 log(`[Todoist] Failed, will retry: ${task.task_text} - ${error.message}`);
             }
         }
+        // "1001s": a comment in Todoist says when the work started.
+        for (const task of sql.startNotes.all()) {
+            try {
+                const when = new Date(task.started_at);
+                const time = `${toShortDate(toIsoDate(when))} ${when.toTimeString().slice(0, 5)}`;
+                await todoist.addComment(task.todoist_task_id, `Started on ${time} by ${task.started_by}`);
+                sql.setStartNoted.run(task.id);
+            } catch (error) {
+                log(`[Todoist] Start comment failed, will retry: ${task.task_text} - ${error.message}`);
+            }
+        }
+    }
+
+    // "1001s" / "1001d" in a message, alone or as a reply. True if one was used.
+    function useIdCodes(message, at) {
+        const found = parseIdCodes(message.body)
+            .map((c) => ({ ...c, task: sql.byId.get(c.no - 1000, message.groupId) }))
+            .filter((c) => c.task);
+        for (const { no, kind, task } of found) {
+            if (task.status !== 'pending') {
+                log(`[ID] ${no} is already ${task.status}: ${task.task_text}`);
+            } else if (kind === 'start') {
+                if (task.started_at) log(`[ID] ${no} was already started: ${task.task_text}`);
+                else {
+                    sql.start.run(at.toISOString(), message.sender, task.id);
+                    log(`[ID] ${no} started by ${message.sender}: ${task.task_text}`);
+                }
+            } else {
+                markDone({ tasks: [task], openVoice: null }, at.toISOString(), message.sender);
+                log(`[ID] ${no} done by ${message.sender}: ${task.task_text}`);
+            }
+        }
+        return found.length > 0;
     }
 
     // Finds tasks that someone completed or deleted directly in Todoist.
@@ -390,6 +430,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             return;
         }
         if (isPhotoCaption(message.body)) return; // linked when it was sent
+        if (useIdCodes(message, at)) return;
         const { rootId, target, direct } = resolveReply(message.groupId, message.quotedId);
         const numbers = parseDoneNumbers(message.body);
         const done = isCompletion(message.body) || numbers?.length > 0;

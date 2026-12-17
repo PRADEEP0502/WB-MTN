@@ -58,8 +58,9 @@ const PHOTO_STYLE = `
 #card td { padding: 9px 10px; border-bottom: 1px solid #e6e6e6; vertical-align: top; }
 #card tr.person td { background: #f3f3f3; font-weight: 700; font-size: 15px; color: #111; border-bottom: 1.5px solid #cfcfcf; }
 #card tr.person td span { color: #777; font-weight: 400; }
-#card td.no { width: 44px; font-weight: 800; color: #e10600; font-size: 17px; }
+#card td.no { width: 64px; font-weight: 800; color: #e10600; font-size: 17px; }
 #card .tid { color: #888; font-size: 12px; margin-top: 2px; }
+#card .tid b { color: #1a7f37; }
 #card td.mc { width: 150px; color: #333; }
 #card td.mc.none { color: #aaa; }
 #card td.due { width: 96px; white-space: nowrap; color: #333; }
@@ -90,14 +91,14 @@ function photoCard(tasks, now) {
     const rows = numberPending(tasks)
         .map(({ name, tasks: own }) => [
             `<tr class="person"><td colspan="5">${esc(name)} <span>· ${own.length} work${own.length === 1 ? '' : 's'}</span></td></tr>`,
-            ...own.map((t) => `<tr><td class="no">${t.number}</td><td>${esc(t.task_text)}${t.id ? `<div class="tid">ID ${taskNo(t.id)}</div>` : ''}</td>`
+            ...own.map((t) => `<tr><td class="no">${t.id ? taskNo(t.id) : t.number}</td><td>${esc(t.task_text)}${t.started_at ? '<div class="tid"><b>Started</b></div>' : ''}</td>`
                 + `<td class="mc${t.area ? '' : ' none'}">${t.area ? esc(areaLabel(t.area)) : '—'}</td>`
                 + `<td class="due">${toShortDate(t.due_date)}</td><td class="st">${status(t)}</td></tr>`),
         ].join('\n'))
         .join('\n');
     const body = tasks.length === 0
         ? '<div class="done">All maintenance work is done. Nothing is pending.</div>'
-        : `<table><thead><tr><th>No</th><th>Work</th><th>Machine / Area</th><th>Target</th><th>Status</th></tr></thead>
+        : `<table><thead><tr><th>ID</th><th>Work</th><th>Machine / Area</th><th>Target</th><th>Status</th></tr></thead>
 <tbody>${rows}</tbody></table>`;
     const logo = logoSrc() ? `<img class="logo" src="${logoSrc()}" alt="">` : '';
     return `<div id="card">
@@ -106,7 +107,7 @@ function photoCard(tasks, now) {
 <div class="stats"><div class="stat"><b>${tasks.length}</b><span>Pending</span></div>${
     late ? `<div class="stat late"><b>${late}</b><span>Late</span></div>` : ''}</div></div>
 ${body}
-<div class="foot"><span>Finished? Reply to this photo with the number, for example: <b>1 done</b></span><span>Maintenance team</span></div>
+<div class="foot"><span>Work started: send <b>ID + s</b> (1001s) · Work done: send <b>ID + d</b> (1001d)</span><span>Maintenance team</span></div>
 </div>`;
 }
 
@@ -140,7 +141,7 @@ function photoCaption(tasks, now) {
     const lateCount = late.reduce((sum, [, n]) => sum + n, 0);
     const lines = [head, `${tasks.length} pending${lateCount ? ` · ${lateCount} late` : ''}`];
     if (late.length) lines.push(`Late: ${late.map(([name, n]) => `${name} ${n}`).join(', ')}`);
-    lines.push('Finished? Reply to this photo with the number, for example: 1 done');
+    lines.push('Started: send ID + s (1001s). Done: send ID + d (1001d)');
     return lines.join('\n');
 }
 

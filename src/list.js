@@ -107,6 +107,16 @@ function splitStatus(text) {
     return { text: clean(match[1]), done: !/not|pending/i.test(match[2]) };
 }
 
+// "1001s" = work on task 1001 started, "1001d" = task 1001 done. Small or
+// capital letter, many in one message: "1001S 1002d". Gives [{ no, kind }].
+function parseIdCodes(body) {
+    const codes = [];
+    for (const m of String(body).matchAll(/(?<![\p{L}\d])(\d{4,6})\s?([sd])(?![\p{L}\d])/giu)) {
+        codes.push({ no: Number(m[1]), kind: m[2].toLowerCase() === 's' ? 'start' : 'done' });
+    }
+    return codes;
+}
+
 const PENDING_TITLE = 'Pending tasks';
 
 // Groups pending tasks by person and numbers them 1, 2, 3... in that order.
@@ -157,4 +167,5 @@ module.exports = {
     numberPending,
     buildPendingText,
     parsePendingText,
+    parseIdCodes,
 };

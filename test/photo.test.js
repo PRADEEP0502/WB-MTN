@@ -71,7 +71,7 @@ test('pending photo caption is a short note', () => {
     ];
     const caption = photoCaption(tasks, now);
     assert.equal(caption, '*Maintenance pending works 16.12.26 · 7:00 PM*\n3 pending · 2 late\nLate: VT 2\n'
-        + 'Finished? Reply to this photo with the number, for example: 1 done');
+        + 'Started: send ID + s (1001s). Done: send ID + d (1001d)');
     assert.ok(!caption.includes('Clean filter'));
     assert.ok(isPhotoCaption(caption));
     assert.ok(!isPhotoCaption('@VT pending work 16.12.26'));

@@ -384,6 +384,7 @@ ${row('Machine', t.area ? html`<a class="name-link" href="${tasksLink({ area: t.
 ${row('Given by', t.assigned_by || '-')}
 ${row('Given on', when(t.assigned_at))}
 ${row('Target', toShortDate(t.due_date))}
+${row('Started', t.started_at ? html`${when(t.started_at)} by ${t.started_by || '-'}` : '-')}
 ${row('Done on', done ? when(t.completed_at) : '-')}
 ${row('Done by', done ? t.completed_by || '-' : '-')}
 ${row(done ? 'Time taken' : 'Open for', `${formatDuration(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} (office hours)`)}

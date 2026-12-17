@@ -557,3 +557,26 @@ test('every task is assigned to TODOIST_ASSIGNEE', async () => {
         assigneeIdForTest = null;
     }
 });
+
+test('ID codes: 1001s starts a task, 1001D (alone or as a reply) completes it', async () => {
+    const { parseIdCodes } = require('../src/list');
+    assert.deepEqual(parseIdCodes('1001S, 1002 d ok 1003d'), [
+        { no: 1001, kind: 'start' }, { no: 1002, kind: 'done' }, { no: 1003, kind: 'done' },
+    ]);
+    assert.deepEqual(parseIdCodes('2000 days, 12s, 1001sx, a1001d'), []);
+
+    const { calls, db, tracker, msg } = setup();
+    await tracker.handle(msg('m1', '@VT get key by 08.12.26'));
+    await tracker.handle(msg('m2', '@VT oil check by 08.12.26'));
+    await tracker.handle(msg('m3', '1001s', 1));
+    const row = (id) => db.prepare('SELECT status, started_at, started_by, completed_by FROM tasks WHERE id = ?').get(id);
+    assert.equal(row(1).started_by, 'HOD');
+    assert.equal(row(1).status, 'pending');
+    assert.ok(calls.some(([name, , text]) => name === 'comment' && /^Started on \d\d\.\d\d\.\d\d \d\d:\d\d by HOD$/.test(text)));
+    await tracker.handle(msg('m4', 'work finished 1001D', 2, 'm2'));
+    assert.equal(row(1).status, 'completed');
+    assert.equal(row(2).status, 'pending'); // the reply was to task 1002, but the ID says 1001
+    await tracker.handle(msg('m5', '1002d', 3));
+    assert.equal(row(2).status, 'completed');
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 2);
+});
