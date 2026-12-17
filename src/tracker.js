@@ -34,7 +34,8 @@ const VOICE_MAX_AGE = 7 * 24 * 60 * MINUTE;
 // Only the caption check: pending-photo.js needs nothing from the tracker.
 const { isPhotoCaption } = require('./pending-photo');
 
-function createTracker({ db, todoist, people, readVoice, areas = () => [], log = console.log }) {
+// assigneeId() gives the Todoist user that every task is assigned to, or null.
+function createTracker({ db, todoist, people, readVoice, areas = () => [], assigneeId = () => null, log = console.log }) {
     const sql = {
         insert: db.prepare(`INSERT OR IGNORE INTO tasks
             (wa_msg_id, group_id, assignee, task_text, assigned_at, due_date, assigned_by)
@@ -112,6 +113,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], log =
                 sectionId: person.section,
                 dueDate: task.due_date,
                 label: task.assignee,
+                ...(assigneeId() && { responsibleUid: assigneeId() }),
             };
             let created;
             try {

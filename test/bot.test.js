@@ -84,6 +84,7 @@ test('only office hours (8 am to 8 pm) are counted, not Sunday', () => {
     assert.equal(hours(at(13, 9), at(13, 18)), 0);
 });
 
+let assigneeIdForTest = null;
 function setup({ readVoice, areas } = {}) {
     const calls = [];
     const state = { fail: false };
@@ -99,7 +100,7 @@ function setup({ readVoice, areas } = {}) {
         getTask: async () => state.remote,
     };
     const db = openDb(':memory:');
-    const tracker = createTracker({ db, todoist, people, readVoice, areas, log: () => {} });
+    const tracker = createTracker({ db, todoist, people, readVoice, areas, assigneeId: () => assigneeIdForTest, log: () => {} });
     const start = assigned.getTime() / 1000;
     const msg = (id, body, hours = 0, quotedId = null, groupId = 'g') => ({
         id, groupId, body, quotedId, sender: 'HOD', timestamp: start + hours * 3600, mentions: [],
@@ -544,4 +545,15 @@ test('pending photo: caption is not a task, "2 done" reply closes task 2 of the 
     await tracker.handle(msg('r1', '2 done', 2, 'p1'));
     assert.deepEqual(db.prepare('SELECT task_text, status FROM tasks ORDER BY id').all().map((t) => [t.task_text, t.status]),
         [['get key', 'pending'], ['oil check', 'completed']]);
+});
+
+test('every task is assigned to TODOIST_ASSIGNEE', async () => {
+    assigneeIdForTest = 'U42';
+    try {
+        const { calls, tracker, msg } = setup();
+        await tracker.handle(msg('m1', '@VT get key by 08.12.26'));
+        assert.equal(calls[0][1].responsibleUid, 'U42');
+    } finally {
+        assigneeIdForTest = null;
+    }
 });

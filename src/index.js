@@ -1,7 +1,7 @@
 'use strict';
 
 const cron = require('node-cron');
-const { loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadGroupIds, loadPeople } = require('./config');
+const { loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadGroupIds, loadPeople } = require('./config');
 const { parseAreas } = require('./areas');
 const { openDb } = require('./db');
 const { createExporter } = require('./pmi-export');
@@ -48,6 +48,21 @@ async function main() {
     if (areaProject) console.log(`Machines and places from Todoist: ${areaList.length}`);
     const areas = () => areaList;
 
+    // Every task is assigned (in Todoist) to one member of the area project.
+    let assignee = null;
+    const assigneeName = loadTodoistAssignee();
+    if (assigneeName && areaProject) {
+        try {
+            const members = await todoist.listCollaborators(areaProject);
+            const wanted = assigneeName.toLowerCase();
+            assignee = members.find((m) => [m.name, m.email].some((v) => String(v || '').toLowerCase() === wanted)) || null;
+            if (assignee) console.log(`Todoist tasks are assigned to: ${assignee.name}`);
+            else console.error(`[Error] TODOIST_ASSIGNEE "${assigneeName}" is not a member of the Todoist project.`);
+        } catch (error) {
+            console.error('[Error] Could not read the Todoist project members:', error.message);
+        }
+    }
+
     const db = openDb();
     const exportTasks = createExporter({ db, people, groupIds });
     const client = createClient();
@@ -60,7 +75,7 @@ async function main() {
     } else {
         console.log('GEMINI_API_KEY is empty in .env, so voice messages are not analyzed.');
     }
-    const tracker = createTracker({ db, todoist, people, readVoice, areas });
+    const tracker = createTracker({ db, todoist, people, readVoice, areas, assigneeId: () => assignee?.id ?? null });
 
     // One job at a time, so a "done" reply never overtakes its task.
     let queue = Promise.resolve();

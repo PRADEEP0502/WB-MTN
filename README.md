@@ -236,6 +236,8 @@ The time from the task message to the "done" reply counts **office hours only: 8
 
 In the Todoist project set in `TODOIST_AREA_PROJECT` (.env), every header task like `* **24.07.26,6T mechine**` or `* **STENTER -1**` is a machine or place. The bot reads this list when it starts and every hour, so a new machine only needs a new header task in Todoist.
 
+With `TODOIST_ASSIGNEE=Full Name` (.env), every new task is assigned in Todoist to that member of the project, so their photo shows on the task.
+
 - In a voice message, say the machine: "RK, 6T machine filter clean pannunga". The task becomes a sub-task under **6T mechine**, with the person's label.
 - In a text message, write it: `@VT stenter 1 chain oil`. In text, only names with a number (6T, V3, STENTER -1, SLIT OPEN-2) or with two words (OIL BOILER, SOFT FLOW FLOOR) are found. Words like "dryer" or "cleaning" are found only in voice messages.
 - No machine said: the task goes to the person's section, as before.

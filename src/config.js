@@ -27,6 +27,9 @@ function loadGemini() {
 // The Todoist project whose header tasks are machines and places. Optional.
 const loadAreaProject = () => (process.env.TODOIST_AREA_PROJECT || '').trim();
 
+// TODOIST_ASSIGNEE=Full Name: every task is assigned to this project member.
+const loadTodoistAssignee = () => (process.env.TODOIST_ASSIGNEE || '').trim();
+
 // SENDER_NAMES=BOSS=Full Name, Other=Another Name
 // Shows a WhatsApp name as another name. Keys are lower case.
 function loadSenderNames() {
@@ -106,4 +109,4 @@ function loadPendingPhoto(groupIds) {
     return { groupId, times };
 }
 
-module.exports = { loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadGroupIds, loadPeople, parsePeople };
+module.exports = { loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadGroupIds, loadPeople, parsePeople };
