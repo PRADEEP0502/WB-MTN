@@ -104,11 +104,11 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], log =
             const area = (task.area && areaByName(task.area, list)) || findArea(task.task_text, list);
             // The machine as said ("S3"), else the short name of the place ("6T").
             const machine = task.machine || (area ? shortAreaName(area.name) : '');
-            const title = buildTitle(new Date(task.assigned_at), task.task_text, machine, task.due_date);
+            const title = buildTitle(new Date(task.assigned_at), task.task_text, machine);
             const details = {
                 title,
-                // Who gave the work in a voice message.
-                ...(voice?.sender && { description: `From ${voice.sender}` }),
+                // Who gave the work (text or voice message).
+                ...((voice?.sender || task.assigned_by) && { description: `From ${voice?.sender || task.assigned_by}` }),
                 sectionId: person.section,
                 dueDate: task.due_date,
                 label: task.assignee,

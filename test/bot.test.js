@@ -117,7 +117,7 @@ test('task is created once, then closed by a quoted done', async () => {
     await tracker.handle(msg('m3', 'done', 1));
     await tracker.handle(msg('m4', 'done', 1, 'm1', 'other-group'));
     assert.deepEqual(calls, [
-        ['create', { title: '07.12.26, get key, IDD: 08.12.26', sectionId: 'sec-vt', dueDate: '2026-12-08', label: 'VT' }],
+        ['create', { title: '07.12.26, get key, IDD:', description: 'From HOD', sectionId: 'sec-vt', dueDate: '2026-12-08', label: 'VT' }],
     ]);
 
     await tracker.handle(msg('m5', 'ok done', 27, 'm1'));
@@ -496,11 +496,11 @@ test('machines: a task for a machine goes under it in Todoist', async () => {
     await tracker.handle(msg('m2', '@VT bring the key'));
     assert.deepEqual(where(), [['p6', 'sec-vt'], ['ps1', 'sec-vt'], [undefined, 'sec-vt']]);
     // Title: date, machine, work. No target date.
-    assert.deepEqual(calls.map(([, d]) => d.title.replace(/^\d\d\.\d\d\.\d\d, /, '').replace(/, IDD: \d\d\.\d\d\.\d\d$/, '')),
+    assert.deepEqual(calls.map(([, d]) => d.title.replace(/^\d\d\.\d\d\.\d\d, /, '').replace(/, IDD:$/, '')),
         ['6T, change the belt', 'STENTER -1, stenter 1 chain oil', 'bring the key']);
     // The machine as it was said comes before the place.
     await tracker.handle(say('v2', 1));
-    assert.match(calls[3][1].title, /^\d\d\.\d\d\.\d\d, S3, fix the pipe leak behind S3, IDD: \d\d\.\d\d\.\d\d$/);
+    assert.match(calls[3][1].title, /^\d\d\.\d\d\.\d\d, S3, fix the pipe leak behind S3, IDD:$/);
     assert.equal('parentId' in calls[2][1], false);
 
     void state;

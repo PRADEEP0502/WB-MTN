@@ -161,12 +161,11 @@ function officeMs(from, to, hours = officeHours()) {
 const taskMs = (task) => officeMs(task.assigned_at, task.completed_at);
 
 // "<assign date>, <task text>, <target date>". Todoist allows 500 characters.
-// "17.12.26, S3, Fix the pipe leakage, IDD: 18.12.26". IDD is the first target
-// date; the Todoist due date (calendar) can be changed later, the title keeps it.
-function buildTitle(assignedAt, taskText, machine = '', dueDate = null) {
+// "17.12.26, S3, Fix the pipe leakage, IDD:". The date after IDD is filled in
+// by hand in Todoist; the target date itself is the Todoist due date.
+function buildTitle(assignedAt, taskText, machine = '') {
     const short = taskText.length > 450 ? `${taskText.slice(0, 449)}…` : taskText;
-    const idd = dueDate ? `IDD: ${toShortDate(dueDate)}` : '';
-    return [toShortDate(toIsoDate(assignedAt)), machine, short, idd].filter(Boolean).join(', ');
+    return [toShortDate(toIsoDate(assignedAt)), machine, short, 'IDD:'].filter(Boolean).join(', ');
 }
 
 module.exports = {
