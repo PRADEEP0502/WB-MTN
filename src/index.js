@@ -102,11 +102,11 @@ async function main() {
         handled.add(msg.id.id);
     }
 
-    async function catchUp() {
+    async function catchUp(limit = CATCH_UP_LIMIT) {
         for (const id of groupIds) {
             try {
                 const chat = await client.getChatById(id);
-                const messages = await chat.fetchMessages({ limit: CATCH_UP_LIMIT });
+                const messages = await chat.fetchMessages({ limit });
                 messages.sort((a, b) => a.timestamp - b.timestamp);
                 for (const msg of messages) {
                     if (msg.timestamp >= since.get(id)) await handle(msg);
@@ -222,6 +222,13 @@ async function main() {
         await loadAreas();
         tracker.logOverdue();
     });
+    // WhatsApp sometimes does not tell us about a new message (seen with messages
+    // from the phone of the same number). So the latest messages are also read
+    // every 2 minutes; a message that was already handled is skipped.
+    cron.schedule('*/2 * * * *', () => {
+        if (ready && !restarting) enqueue(() => catchUp(50));
+    });
+
     cron.schedule('*/5 * * * *', () => {
         checkPage().catch((error) => console.error('[Error]', error.message));
         enqueue(() => tracker.retryVoice());
