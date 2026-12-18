@@ -11,7 +11,8 @@
     "report": "node scripts/report.js",
     "test": "node --test test/",
     "marks": "node scripts/marks.js",
-    "pin": "node scripts/pin.js"
+    "pin": "node scripts/pin.js",
+    "last": "node scripts/last-messages.js"
   },
   "dependencies": {
     "dotenv": "^18.0.10",
