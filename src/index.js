@@ -1,7 +1,7 @@
 'use strict';
 
 const cron = require('node-cron');
-const { loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadGroupIds, loadPeople } = require('./config');
+const { loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadGroupIds, loadPeople } = require('./config');
 const { parseAreas } = require('./areas');
 const { openDb } = require('./db');
 const { createExporter } = require('./pmi-export');
@@ -19,6 +19,7 @@ async function main() {
     const groupIds = loadGroupIds();
     const todoist = createTodoist(loadToken());
     const people = loadPeople();
+    const defaultPerson = loadDefaultPerson(people);
     const senderNames = loadSenderNames();
     const photo = loadPendingPhoto(groupIds);
 
@@ -95,7 +96,9 @@ async function main() {
         db, todoist, people, readVoice, areas,
         assigneeId: (person) => assignee?.id ?? personUid.get(person) ?? null,
         memberName: (uid) => memberNames.get(String(uid)) || null,
+        defaultPerson,
     });
+    if (defaultPerson) console.log(`Voice messages with no known name go to: ${defaultPerson}`);
     // Tasks assigned by hand in Todoist to a team member (see "todoist" in config.json).
     const personOfUid = (uid) => [...personUid].find(([, id]) => String(id) === String(uid))?.[0] || null;
     const importTodoist = () =>

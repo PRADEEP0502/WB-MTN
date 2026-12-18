@@ -37,7 +37,7 @@ const { isPhotoCaption } = require('./pending-photo');
 
 // assigneeId(person) gives the Todoist user that the task is assigned to, or null.
 // memberName(uid) gives the name of a Todoist project member.
-function createTracker({ db, todoist, people, readVoice, areas = () => [], assigneeId = () => null, memberName = () => null, log = console.log }) {
+function createTracker({ db, todoist, people, readVoice, areas = () => [], assigneeId = () => null, memberName = () => null, defaultPerson = null, log = console.log }) {
     const sql = {
         insert: db.prepare(`INSERT OR IGNORE INTO tasks
             (wa_msg_id, group_id, assignee, task_text, assigned_at, due_date, assigned_by)
@@ -306,7 +306,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         let waiting = false;
         tasks.forEach((task, i) => {
             const spoken = task.people.length > 0;
-            const names = spoken ? task.people : replyNames;
+            // No known name: an "@name" reply, else DEFAULT_PERSON (.env), else wait.
+            const names = spoken ? task.people : replyNames.length > 0 ? replyNames : defaultPerson ? [defaultPerson] : [];
             const dueDate =
                 (!spoken && voice.assign_due) || task.dueDate || nextDay(new Date(voice.sent_at));
             if (names.length === 0) {
@@ -378,6 +379,10 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         if (!readVoice) return;
         for (const voice of sql.newVoice.all(now ? Number.MAX_SAFE_INTEGER : Date.now())) {
             await analyzeVoice(voice);
+        }
+        // Voice messages that waited for a name before DEFAULT_PERSON was set.
+        if (defaultPerson) {
+            for (const voice of sql.waitingVoice.all()) makeVoiceTasks(voice.group_id, voice.wa_msg_id);
         }
         await sync();
     }

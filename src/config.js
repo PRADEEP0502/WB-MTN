@@ -95,6 +95,15 @@ function loadPeople() {
 
 // Pending work photo, sent to one group at fixed times (Monday to Saturday).
 // PENDING_PHOTO_GROUP must also be in WA_GROUP_IDS. Empty = nothing is sent.
+// The person who gets a voice task when no known name is said in it.
+function loadDefaultPerson(people) {
+    const name = (process.env.DEFAULT_PERSON || '').trim();
+    if (!name) return null;
+    const person = people.find((p) => p.name.toLowerCase() === name.toLowerCase());
+    if (!person) throw new Error(`DEFAULT_PERSON "${name}" in .env must also be in config.json`);
+    return person.name;
+}
+
 function loadPendingPhoto(groupIds) {
     const groupId = (process.env.PENDING_PHOTO_GROUP || '').trim();
     if (!groupId) return null;
@@ -111,4 +120,4 @@ function loadPendingPhoto(groupIds) {
     return { groupId, times };
 }
 
-module.exports = { loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadGroupIds, loadPeople, parsePeople };
+module.exports = { loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadGroupIds, loadPeople, parsePeople };

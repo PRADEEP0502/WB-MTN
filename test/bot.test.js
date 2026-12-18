@@ -321,6 +321,21 @@ test('voice: no name waits for an @name reply', async () => {
     ]);
 });
 
+test('voice: with DEFAULT_PERSON, no name goes to that person', async () => {
+    const { db, rows, status, tracker, say } = setupVoice({
+        v1: { tasks: [job('clean filter')] },
+        v2: { tasks: [job('bring key', ['RK'])] },
+    });
+    await tracker.handle(say('v1'));
+    assert.equal(status('v1'), 'waiting');
+    // Set later: the waiting message gets its task too.
+    const t2 = createTracker({ db, todoist: { createTask: async () => ({ id: 'T9' }) }, people, defaultPerson: 'VT', readVoice: async () => ({ transcript: 'x', completed: false, tasks: [job('bring key', ['RK'])] }), log: () => {} });
+    await t2.retryVoice();
+    assert.equal(status('v1'), 'done');
+    await t2.handle(say('v2'));
+    assert.deepEqual(rows().map((r) => r.slice(0, 2)), [['VT', 'clean filter'], ['RK', 'bring key']]);
+});
+
 test('voice: only "@name" just after a voice message names its person', async () => {
     const { rows, tracker, msg, say } = setupVoice({
         v1: { tasks: [job('clean filter')] },
