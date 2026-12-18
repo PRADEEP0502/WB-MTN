@@ -125,6 +125,37 @@ function isCompletion(body) {
     return HAS_DONE.test(body) && !NEGATIVE.test(body);
 }
 
+// Words that ask for work or tell about a problem, in English, Tanglish and Tamil.
+const WORK = new RegExp(
+    String.raw`(?<![\p{L}\p{M}])(?:check|repair|fix|clean|change|replace|service|install|weld|welding|adjust|grease|arrange|` +
+        String.raw`needs?|needed|must|should|not working|not coming|leak(?:age|ing|s)?|broken?|damaged?|fault|problem|issue|complaint|` +
+        String.raw`breakdown|stopped|jam|noise|sound|tripp?(?:ed|ing)?|` +
+        String.raw`pann?unga|paa?runga|maa?th+unga|podunga|vendum|\p{L}+num|aagala|` +
+        String.raw`செக்|ரிப்பேர்|லீக்|க்ளீன்|கிளீன்|பிரச்சனை|பிரச்சினை|பண்ணுங்க|பாருங்க|மாத்துங்க|போடுங்க|வேண்டும்|ஆகல|[\p{L}\p{M}]+ணும்)(?![\p{L}\p{M}])`,
+    'iu',
+);
+// Work that is already done, or a message that only looks like work.
+const NOT_WORK = new RegExp(
+    String.raw`(?<!\p{L})(?:no (?:problem|issue)s?|leave|solved|rectified|pann?i?t+(?:en|om|anga|aanga)|pann?i?y?aa?chu)(?!\p{L})|` +
+        String.raw`(?<!\b(?:be|not|get)\s+)\b(?:checked|repaired|fixed|cleaned|changed|replaced|installed|attended)\b`,
+    'iu',
+);
+
+// True for "2T bearing check pannanum", "floor light not working". False for
+// "ok sir", "good morning", "check pannitten", and for questions.
+function isWorkText(body) {
+    if (body.includes('?') || isCompletion(body) || NOT_WORK.test(body)) return false;
+    return (body.match(/[\p{L}\p{M}\p{N}]+/gu) || []).length >= 3 && WORK.test(body);
+}
+
+// The people whose name (or spoken name) is written in a text without "@".
+function peopleInText(body, people) {
+    return people.filter((p) => {
+        const names = [p.name, ...(p.spoken || [])].map(escapeRegex).join('|');
+        return new RegExp(String.raw`(?<![\p{L}\p{M}\p{N}])(?:${names})(?![\p{L}\p{M}\p{N}])`, 'iu').test(body);
+    });
+}
+
 // Office time is counted in hours: "14 hrs 5 mins".
 function formatDuration(ms) {
     const minutes = Math.max(0, Math.floor(ms / 60000));
@@ -176,6 +207,8 @@ module.exports = {
     extractDueDate,
     tidy,
     isCompletion,
+    isWorkText,
+    peopleInText,
     formatDuration,
     officeMs,
     taskMs,

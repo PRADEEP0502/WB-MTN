@@ -11,6 +11,8 @@ const {
     nextDay,
     extractDueDate,
     tidy,
+    isWorkText,
+    peopleInText,
 } = require('./parse');
 const {
     parseList,
@@ -460,6 +462,27 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         markDone({ tasks: finished, openVoice: target.openVoice }, at.toISOString(), message.sender);
     }
 
+    // A text without "@name" that asks for work, when DEFAULT_PERSON is set. It is
+    // for the people named in it, else for DEFAULT_PERSON.
+    function addPlainText(message, at, items) {
+        let body = message.body;
+        for (const m of message.mentions) body = body.split(`@${m.token}`).join(' ');
+        if (!(items || [body]).some(isWorkText)) {
+            log(`[Text] Not a task, ignored: "${message.body.slice(0, 80)}"`);
+            return;
+        }
+        const named = peopleInText(body, people).map((p) => p.name);
+        const names = named.length > 0 ? named : [defaultPerson];
+        const { dueDate, text } = extractDueDate(body, at);
+        if (items) {
+            addList(message, at, names, items, { own: false, dueDate: nextDay(at) });
+            return;
+        }
+        for (const name of names) {
+            sql.insert.run(message.id, message.groupId, name, tidy(text), at.toISOString(), dueDate, message.sender);
+        }
+    }
+
     function recordText(message) {
         const at = new Date(message.timestamp * 1000);
         const pendingItems = parsePendingText(message.body);
@@ -507,10 +530,16 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         if (!parsed && items) {
             if (message.person) {
                 addList(message, at, [message.person], items, { own: true, dueDate: toIsoDate(at) });
+            } else if (defaultPerson && !message.quotedId) {
+                addPlainText(message, at, items);
             } else {
                 const who = `${message.sender} (phone ${message.senderPhone || 'unknown'})`;
                 log(`[List] Ignored a list from ${who}. Add the phone in config.json if it is a work list`);
             }
+            return;
+        }
+        if (!parsed && defaultPerson && !message.quotedId) {
+            addPlainText(message, at, null);
             return;
         }
         if (!parsed) {

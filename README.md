@@ -105,6 +105,8 @@ The Todoist title looks like this: `07.12.26, Get AO mam cabin key from JMD sir,
 
 If you tag two people in one message, each person gets a task.
 
+With `DEFAULT_PERSON=Name` in .env, `@name` is not needed. A text that asks for work or tells about a problem ("2T bearing check pannanum", "floor light not working") becomes a task. It goes to the person named in it, else to `DEFAULT_PERSON`. Short talk ("ok sir"), questions, replies and finished work are not tasks. The terminal shows what was ignored.
+
 ## Morning work list
 
 A team member writes the work of the day in the group, in one message:

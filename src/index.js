@@ -98,7 +98,7 @@ async function main() {
         memberName: (uid) => memberNames.get(String(uid)) || null,
         defaultPerson,
     });
-    if (defaultPerson) console.log(`Voice messages with no known name go to: ${defaultPerson}`);
+    if (defaultPerson) console.log(`Voice messages and work texts with no known name go to: ${defaultPerson}`);
     // Tasks assigned by hand in Todoist to a team member (see "todoist" in config.json).
     const personOfUid = (uid) => [...personUid].find(([, id]) => String(id) === String(uid))?.[0] || null;
     const importTodoist = () =>

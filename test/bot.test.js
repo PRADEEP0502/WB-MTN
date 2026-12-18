@@ -336,6 +336,39 @@ test('voice: with DEFAULT_PERSON, no name goes to that person', async () => {
     assert.deepEqual(rows().map((r) => r.slice(0, 2)), [['VT', 'clean filter'], ['RK', 'bring key']]);
 });
 
+test('text without @name: work goes to the named person or DEFAULT_PERSON', async () => {
+    const { isWorkText } = require('../src/parse');
+    for (const s of [
+        '2T bearing check pannanum', 'Floor light needs to be installed', 'stenter 1 oil leakage iruku',
+        'V3 machine not working', '5T belt maathanum sir', '2T மெஷின் செக் பண்ணுங்க', 'பெல்ட் மாத்தணும் சார்',
+    ]) assert.equal(isWorkText(s), true, s);
+    for (const s of [
+        'ok sir', 'Good morning sir', 'no problem sir ok', '2T check pannitten sir', 'bearing changed in 2T',
+        '2T check panniyachu sir', '5T work completed', '2T check pannanuma sir?', 'today leave venum sir', 'sari sir naan varen',
+    ]) assert.equal(isWorkText(s), false, s);
+
+    const { db, msg } = setup();
+    const make = (defaultPerson) => createTracker({ db, todoist: { createTask: async () => ({ id: 'T9' }) }, people, defaultPerson, log: () => {} });
+    const rows = () => db.prepare('SELECT assignee, task_text, due_date FROM tasks ORDER BY id').all().map((t) => Object.values(t));
+    await make(null).handle(msg('a0', '2T bearing check pannanum'));
+    assert.deepEqual(rows(), []); // off without DEFAULT_PERSON
+    const t = make('VT');
+    await t.handle(msg('a1', '2T bearing check pannanum'));
+    await t.handle(msg('a1', '2T bearing check pannanum')); // read again
+    await t.handle(msg('a2', 'RK 5T belt change pannunga by 10.12.26'));
+    await t.handle(msg('a3', 'good morning sir'));
+    await t.handle(msg('a4', 'seekiram check pannunga sir', 1, 'a1')); // a reply is talk
+    await t.handle(msg('a5', '1. 6T filter clean pannanum\n2. V3 oil check'));
+    assert.deepEqual(rows(), [
+        ['VT', '2T bearing check pannanum', '2026-12-08'],
+        ['RK', 'RK 5T belt change pannunga', '2026-12-10'],
+        ['VT', '6T filter clean pannanum', '2026-12-08'],
+        ['VT', 'V3 oil check', '2026-12-08'],
+    ]);
+    await t.handle(msg('a6', 'done', 2, 'a1'));
+    assert.equal(db.prepare('SELECT status FROM tasks WHERE id = 1').get().status, 'completed');
+});
+
 test('voice: only "@name" just after a voice message names its person', async () => {
     const { rows, tracker, msg, say } = setupVoice({
         v1: { tasks: [job('clean filter')] },
