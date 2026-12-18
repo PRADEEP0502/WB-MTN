@@ -61,7 +61,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             AND sent_at BETWEEN ? AND ? ORDER BY sent_at DESC LIMIT 1`),
         byTodoistId: db.prepare('SELECT id FROM tasks WHERE todoist_task_id = ?'),
         setImported: db.prepare('UPDATE tasks SET todoist_task_id = ?, area = ? WHERE group_id = ? AND wa_msg_id = ?'),
-        byId: db.prepare('SELECT * FROM tasks WHERE id = ? AND group_id = ?'),
+        // Any group: the photo in one group shows the tasks of all groups.
+        byId: db.prepare('SELECT * FROM tasks WHERE id = ?'),
         start: db.prepare(`UPDATE tasks SET started_at = ?, started_by = ?
             WHERE id = ? AND status = 'pending' AND started_at IS NULL`),
         startNotes: db.prepare(`SELECT * FROM tasks WHERE started_at IS NOT NULL
@@ -214,7 +215,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
     // "01s" / "01d" in a message, alone or as a reply. True if one was used.
     function useIdCodes(message, at) {
         const found = parseIdCodes(message.body)
-            .map((c) => ({ ...c, task: sql.byId.get(c.no, message.groupId) }))
+            .map((c) => ({ ...c, task: sql.byId.get(c.no) }))
             .filter((c) => c.task);
         for (const { no, kind, task } of found) {
             if (task.status !== 'pending') {

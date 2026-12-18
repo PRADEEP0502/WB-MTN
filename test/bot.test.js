@@ -595,6 +595,32 @@ test('pending photo: caption is not a task, "2 done" reply closes task 2 of the 
         [['get key', 'pending'], ['oil check', 'completed']]);
 });
 
+test('pending photo shows all watched groups, and an ID code works from another group', async () => {
+    const { createPendingPhoto } = require('../src/pending-photo');
+    const { allowPhotoTo } = require('../src/read-only');
+    const { db, tracker, msg } = setup();
+    await tracker.handle(msg('m1', '@VT get key by 08.12.26', 0, null, 'L2'));
+    await tracker.handle(msg('m2', '@VT oil check by 08.12.26', 0, null, 'L3'));
+    await tracker.handle(msg('m3', '@VT other work by 08.12.26', 0, null, 'old'));
+    let html = '';
+    const page = {
+        setViewport: async () => {}, setContent: async (h) => { html = h; }, close: async () => {},
+        $: async () => ({ screenshot: async () => Buffer.from('png') }),
+    };
+    allowPhotoTo('L3');
+    // The send itself is not tested here: it stops at the fake client.
+    const send = createPendingPhoto({
+        client: { pupBrowser: { newPage: async () => page } }, db, groupId: 'L3', groupIds: ['L2', 'L3'],
+        linkPhoto: () => {}, now: () => new Date(2026, 11, 8, 19), log: () => {},
+    });
+    await send().catch(() => {});
+    assert.match(html, /get key/);
+    assert.match(html, /oil check/);
+    assert.doesNotMatch(html, /other work/);
+    await tracker.handle(msg('m4', '01d', 1, null, 'L3')); // task 01 is from L2
+    assert.equal(db.prepare('SELECT status FROM tasks WHERE id = 1').get().status, 'completed');
+});
+
 test('every task is assigned to TODOIST_ASSIGNEE', async () => {
     assigneeIdForTest = 'U42';
     try {

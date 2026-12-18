@@ -205,7 +205,7 @@ const markForm = (person, week, old, title) => html`<form class="mark" method="p
 <button>${old ? 'Change' : 'Save'}</button></form>`;
 
 // readTasks() gives all rows of the bot's task table.
-// photo: { groupId, times } of the pending work photo, or null.
+// photo: { groupId, groupIds, times } of the pending work photo, or null.
 function createMarksServer({ team, marks, readTasks, photo = null, now = () => new Date() }) {
     const sessions = new Map(); // token -> { name, until }
     const failures = new Map(); // name -> { count, until }
@@ -460,7 +460,7 @@ ${d.persons.map((p) => html`<tr><td>${p.person}</td><td class="n">${p.done}</td>
         const at = now();
         const today = toIsoDate(at);
         const pending = readTasks().filter((t) => t.status === 'pending' && t.due_date <= today
-            && (photo ? t.group_id === photo.groupId : peopleOf(user).includes(t.assignee)))
+            && (photo ? (photo.groupIds || [photo.groupId]).includes(t.group_id) : peopleOf(user).includes(t.assignee)))
             .sort((a, b) => a.id - b.id); // the same order as the bot, so the numbers are the same
         const next = photo && nextPhoto(at);
         const nextText = next ? `${toIsoDate(next) === today ? 'Today' : toShortDate(toIsoDate(next))} at ${when(next.toISOString()).slice(9)}` : '';

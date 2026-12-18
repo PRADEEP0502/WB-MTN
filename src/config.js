@@ -117,7 +117,7 @@ function loadPendingPhoto(groupIds) {
             throw new Error(`PENDING_PHOTO_TIMES has a wrong time: "${time}". Example: 07:00,19:00`);
         }
     }
-    return { groupId, times };
+    return { groupId, groupIds, times }; // the photo shows the tasks of all groups
 }
 
 module.exports = { loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadGroupIds, loadPeople, parsePeople };

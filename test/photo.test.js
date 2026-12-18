@@ -38,7 +38,7 @@ test('pending photo settings', () => {
         assert.equal(loadPendingPhoto(['a@g.us']), null);
         process.env.PENDING_PHOTO_GROUP = 'a@g.us';
         delete process.env.PENDING_PHOTO_TIMES;
-        assert.deepEqual(loadPendingPhoto(['a@g.us']), { groupId: 'a@g.us', times: ['07:00', '19:00'] });
+        assert.deepEqual(loadPendingPhoto(['a@g.us']), { groupId: 'a@g.us', groupIds: ['a@g.us'], times: ['07:00', '19:00'] });
         assert.throws(() => loadPendingPhoto(['b@g.us']), /WA_GROUP_IDS/);
         process.env.PENDING_PHOTO_TIMES = '7:00,25:00';
         assert.throws(() => loadPendingPhoto(['a@g.us']), /25:00/);

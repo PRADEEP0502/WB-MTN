@@ -272,7 +272,7 @@ async function main() {
     if (photo) {
         allowPhotoTo(photo.groupId);
         const sendPendingPhoto = createPendingPhoto({
-            client, db, groupId: photo.groupId,
+            client, db, groupId: photo.groupId, groupIds,
             linkPhoto: (messageId, at, tasks) => tracker.linkPhoto(photo.groupId, messageId, at, tasks),
         });
         for (const time of photo.times) {

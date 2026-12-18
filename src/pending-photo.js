@@ -150,14 +150,15 @@ function photoCaption(tasks, now) {
 const isPhotoCaption = (body) => /^\*?(?:Maintenance pending works|Pending work) \d\d\.\d\d\.\d\d/.test(body.trim());
 
 // linkPhoto(messageId, numbered tasks) is called after sending, so "1 done" works.
-function createPendingPhoto({ client, db, groupId, linkPhoto, now = () => new Date(), log = console.log }) {
-    const pendingSql = db.prepare(`SELECT * FROM tasks WHERE group_id = ? AND status = 'pending'
+// groupId gets the photo. It shows the tasks of all groups in groupIds.
+function createPendingPhoto({ client, db, groupId, groupIds = [groupId], linkPhoto, now = () => new Date(), log = console.log }) {
+    const pendingSql = db.prepare(`SELECT * FROM tasks WHERE group_id IN (${groupIds.map(() => '?').join(', ')}) AND status = 'pending'
         AND due_date <= ? ORDER BY id`);
 
     return async function sendPendingPhoto() {
         const at = now();
         const today = toIsoDate(at);
-        const tasks = pendingSql.all(groupId, today);
+        const tasks = pendingSql.all(...groupIds, today);
         const png = await renderPng(client.pupBrowser, buildPendingHtml(tasks, at));
         const media = new MessageMedia('image/png', png.toString('base64'), 'pending.png');
         const sent = await sendGroupPhoto(client, groupId, media, photoCaption(tasks, at));
