@@ -118,7 +118,7 @@ test('task is created once, then closed by a quoted done', async () => {
     await tracker.handle(msg('m3', 'done', 1));
     await tracker.handle(msg('m4', 'done', 1, 'm1', 'other-group'));
     assert.deepEqual(calls, [
-        ['create', { title: '1001, 07.12.26, get key, IDD:', description: 'From HOD', sectionId: 'sec-vt', dueDate: '2026-12-08', label: 'VT' }],
+        ['create', { title: '01, 07.12.26, get key, IDD:', description: 'From HOD', sectionId: 'sec-vt', dueDate: '2026-12-08', label: 'VT' }],
     ]);
 
     await tracker.handle(msg('m5', 'ok done', 27, 'm1'));
@@ -512,11 +512,11 @@ test('machines: a task for a machine goes under it in Todoist', async () => {
     await tracker.handle(msg('m2', '@VT bring the key'));
     assert.deepEqual(where(), [['p6', 'sec-vt'], ['ps1', 'sec-vt'], [undefined, 'sec-vt']]);
     // Title: date, machine, work. No target date.
-    assert.deepEqual(calls.map(([, d]) => d.title.replace(/^\d{4}, \d\d\.\d\d\.\d\d, /, '').replace(/, IDD:$/, '')),
+    assert.deepEqual(calls.map(([, d]) => d.title.replace(/^\d{2,}, \d\d\.\d\d\.\d\d, /, '').replace(/, IDD:$/, '')),
         ['6T, change the belt', 'STENTER -1, stenter 1 chain oil', 'bring the key']);
     // The machine as it was said comes before the place.
     await tracker.handle(say('v2', 1));
-    assert.match(calls[3][1].title, /^1004, \d\d\.\d\d\.\d\d, S3, fix the pipe leak behind S3, IDD:$/);
+    assert.match(calls[3][1].title, /^04, \d\d\.\d\d\.\d\d, S3, fix the pipe leak behind S3, IDD:$/);
     assert.equal('parentId' in calls[2][1], false);
 
     void state;
@@ -573,25 +573,25 @@ test('every task is assigned to TODOIST_ASSIGNEE', async () => {
     }
 });
 
-test('ID codes: 1001s starts a task, 1001D (alone or as a reply) completes it', async () => {
+test('ID codes: 01s starts a task, 01D (alone or as a reply) completes it', async () => {
     const { parseIdCodes } = require('../src/list');
-    assert.deepEqual(parseIdCodes('1001S, 1002 d ok 1003d'), [
-        { no: 1001, kind: 'start' }, { no: 1002, kind: 'done' }, { no: 1003, kind: 'done' },
+    assert.deepEqual(parseIdCodes('01S, 02 d ok 1003d'), [
+        { no: 1, kind: 'start' }, { no: 2, kind: 'done' }, { no: 1003, kind: 'done' },
     ]);
-    assert.deepEqual(parseIdCodes('2000 days, 12s, 1001sx, a1001d'), []);
+    assert.deepEqual(parseIdCodes('20 days, 5s, 2s, 01sx, a01d, 10 dryer'), []);
 
     const { calls, db, tracker, msg } = setup();
     await tracker.handle(msg('m1', '@VT get key by 08.12.26'));
     await tracker.handle(msg('m2', '@VT oil check by 08.12.26'));
-    await tracker.handle(msg('m3', '1001s', 1));
+    await tracker.handle(msg('m3', '01s', 1));
     const row = (id) => db.prepare('SELECT status, started_at, started_by, completed_by FROM tasks WHERE id = ?').get(id);
     assert.equal(row(1).started_by, 'HOD');
     assert.equal(row(1).status, 'pending');
     assert.ok(calls.some(([name, , text]) => name === 'comment' && /^Started on \d\d\.\d\d\.\d\d \d\d:\d\d by HOD$/.test(text)));
-    await tracker.handle(msg('m4', 'work finished 1001D', 2, 'm2'));
+    await tracker.handle(msg('m4', 'work finished 01D', 2, 'm2'));
     assert.equal(row(1).status, 'completed');
-    assert.equal(row(2).status, 'pending'); // the reply was to task 1002, but the ID says 1001
-    await tracker.handle(msg('m5', '1002d', 3));
+    assert.equal(row(2).status, 'pending'); // the reply was to task 02, but the ID says 01
+    await tracker.handle(msg('m5', '02d', 3));
     assert.equal(row(2).status, 'completed');
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 2);
 });

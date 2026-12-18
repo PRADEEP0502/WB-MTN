@@ -166,7 +166,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
                 log(`[Todoist] Failed, will retry: ${task.task_text} - ${error.message}`);
             }
         }
-        // "1001s": a comment in Todoist says when the work started.
+        // "01s": a comment in Todoist says when the work started.
         for (const task of sql.startNotes.all()) {
             try {
                 const when = new Date(task.started_at);
@@ -197,7 +197,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             const added = new Date(t.added_at || Date.now());
             // "15.12.26,IR3,IR3 not working, IDD:" -> "IR3,IR3 not working"
             const text = String(t.content)
-                .replace(/^\s*(?:\d{4},\s*)?\d{1,2}\.\d{1,2}\.\d{2,4}\s*,\s*/, '')
+                .replace(/^\s*(?:\d{2,6},\s*)?\d{1,2}\.\d{1,2}\.\d{2,4}\s*,\s*/, '')
                 .replace(/,?\s*IDD:.*$/i, '')
                 .trim() || t.content;
             const due = /^\d{4}-\d\d-\d\d/.test(t.due?.date || '') ? t.due.date.slice(0, 10) : nextDay(added);
@@ -209,10 +209,10 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         }
     }
 
-    // "1001s" / "1001d" in a message, alone or as a reply. True if one was used.
+    // "01s" / "01d" in a message, alone or as a reply. True if one was used.
     function useIdCodes(message, at) {
         const found = parseIdCodes(message.body)
-            .map((c) => ({ ...c, task: sql.byId.get(c.no - 1000, message.groupId) }))
+            .map((c) => ({ ...c, task: sql.byId.get(c.no, message.groupId) }))
             .filter((c) => c.task);
         for (const { no, kind, task } of found) {
             if (task.status !== 'pending') {

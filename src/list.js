@@ -107,11 +107,11 @@ function splitStatus(text) {
     return { text: clean(match[1]), done: !/not|pending/i.test(match[2]) };
 }
 
-// "1001s" = work on task 1001 started, "1001d" = task 1001 done. Small or
-// capital letter, many in one message: "1001S 1002d". Gives [{ no, kind }].
+// "01s" = work on task 01 started, "01d" = task 01 done. Small or
+// capital letter, many in one message: "01S 02d". Gives [{ no, kind }].
 function parseIdCodes(body) {
     const codes = [];
-    for (const m of String(body).matchAll(/(?<![\p{L}\d])(\d{4,6})\s?([sd])(?![\p{L}\d])/giu)) {
+    for (const m of String(body).matchAll(/(?<![\p{L}\d])(\d{2,6})\s?([sd])(?![\p{L}\d])/giu)) {
         codes.push({ no: Number(m[1]), kind: m[2].toLowerCase() === 's' ? 'start' : 'done' });
     }
     return codes;

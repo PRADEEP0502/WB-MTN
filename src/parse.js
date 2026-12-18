@@ -161,10 +161,10 @@ function officeMs(from, to, hours = officeHours()) {
 const taskMs = (task) => officeMs(task.assigned_at, task.completed_at);
 
 // "<assign date>, <task text>, <target date>". Todoist allows 500 characters.
-// The task ID people see: 1001, 1002, ... (database id + 1000).
-const taskNo = (id) => 1000 + Number(id);
+// The task ID people see: 01, 02, ... 99, 100 (the database id, at least two digits).
+const taskNo = (id) => String(Number(id)).padStart(2, '0');
 
-// "1001, 17.12.26, S3, Fix the pipe leakage, IDD:". The date after IDD is filled in
+// "01, 17.12.26, S3, Fix the pipe leakage, IDD:". The date after IDD is filled in
 // by hand in Todoist; the target date itself is the Todoist due date.
 function buildTitle(assignedAt, taskText, machine = '', id = null) {
     const short = taskText.length > 450 ? `${taskText.slice(0, 449)}…` : taskText;
