@@ -600,7 +600,7 @@ test('pending photo shows all watched groups, and an ID code works from another 
     const { allowPhotoTo } = require('../src/read-only');
     const { db, tracker, msg } = setup();
     await tracker.handle(msg('m1', '@VT get key by 08.12.26', 0, null, 'L2'));
-    await tracker.handle(msg('m2', '@VT oil check by 08.12.26', 0, null, 'L3'));
+    await tracker.handle(msg('m2', '@VT oil check by 09.12.26', 0, null, 'L3'));
     await tracker.handle(msg('m3', '@VT other work by 08.12.26', 0, null, 'old'));
     let html = '';
     const page = {
@@ -615,7 +615,8 @@ test('pending photo shows all watched groups, and an ID code works from another 
     });
     await send().catch(() => {});
     assert.match(html, /get key/);
-    assert.match(html, /oil check/);
+    assert.match(html, /oil check/); // target is tomorrow
+    assert.match(html, />Tomorrow</);
     assert.doesNotMatch(html, /other work/);
     await tracker.handle(msg('m4', '01d', 1, null, 'L3')); // task 01 is from L2
     assert.equal(db.prepare('SELECT status FROM tasks WHERE id = 1').get().status, 'completed');

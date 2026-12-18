@@ -459,7 +459,7 @@ ${d.persons.map((p) => html`<tr><td>${p.person}</td><td class="n">${p.done}</td>
     function photoPage(user) {
         const at = now();
         const today = toIsoDate(at);
-        const pending = readTasks().filter((t) => t.status === 'pending' && t.due_date <= today
+        const pending = readTasks().filter((t) => t.status === 'pending'
             && (photo ? (photo.groupIds || [photo.groupId]).includes(t.group_id) : peopleOf(user).includes(t.assignee)))
             .sort((a, b) => a.id - b.id); // the same order as the bot, so the numbers are the same
         const next = photo && nextPhoto(at);

@@ -84,8 +84,8 @@ function photoCard(tasks, now) {
     const late = tasks.filter((t) => t.due_date < today).length;
     const daysLate = (t) => Math.round((new Date(`${today}T00:00`) - new Date(`${t.due_date}T00:00`)) / DAY);
     const status = (t) => {
-        if (t.due_date >= today) return '<span class="tag today">Today</span>';
         const d = daysLate(t);
+        if (d <= 0) return `<span class="tag today">${d === 0 ? 'Today' : d === -1 ? 'Tomorrow' : 'Pending'}</span>`;
         return `<span class="tag late">Late ${d} day${d === 1 ? '' : 's'}</span>`;
     };
     const rows = numberPending(tasks)
@@ -150,15 +150,15 @@ function photoCaption(tasks, now) {
 const isPhotoCaption = (body) => /^\*?(?:Maintenance pending works|Pending work) \d\d\.\d\d\.\d\d/.test(body.trim());
 
 // linkPhoto(messageId, numbered tasks) is called after sending, so "1 done" works.
-// groupId gets the photo. It shows the tasks of all groups in groupIds.
+// groupId gets the photo. It shows every pending task of all
+// groups in groupIds, also tasks with a later target date.
 function createPendingPhoto({ client, db, groupId, groupIds = [groupId], linkPhoto, now = () => new Date(), log = console.log }) {
     const pendingSql = db.prepare(`SELECT * FROM tasks WHERE group_id IN (${groupIds.map(() => '?').join(', ')}) AND status = 'pending'
-        AND due_date <= ? ORDER BY id`);
+        ORDER BY id`);
 
     return async function sendPendingPhoto() {
         const at = now();
-        const today = toIsoDate(at);
-        const tasks = pendingSql.all(...groupIds, today);
+        const tasks = pendingSql.all(...groupIds);
         const png = await renderPng(client.pupBrowser, buildPendingHtml(tasks, at));
         const media = new MessageMedia('image/png', png.toString('base64'), 'pending.png');
         const sent = await sendGroupPhoto(client, groupId, media, photoCaption(tasks, at));
