@@ -48,8 +48,9 @@ async function main() {
     if (areaProject) console.log(`Machines and places from Todoist: ${areaList.length}`);
     const areas = () => areaList;
 
-    // In Todoist a task is assigned to the person who must do it ("todoist" in
-    // config.json: their Gmail or Todoist name), else to TODOIST_ASSIGNEE.
+    // In Todoist every new task is assigned to TODOIST_ASSIGNEE. Without it, to the
+    // person who must do it ("todoist" in config.json: their Gmail or Todoist name).
+    // "todoist" is also used to import tasks assigned to a person by hand in Todoist.
     let assignee = null;
     const personUid = new Map();
     const memberNames = new Map();
@@ -70,8 +71,9 @@ async function main() {
                 else console.error(`[Error] config.json: Todoist login of ${p.name} is not a member of the Todoist project.`);
             }
             const own = people.filter((p) => personUid.has(p.name)).map((p) => p.name);
-            if (own.length) console.log(`Todoist tasks are assigned to the person: ${own.join(', ')}`);
-            if (assignee) console.log(`Other Todoist tasks are assigned to: ${assignee.name}`);
+            if (assignee) console.log(`All new Todoist tasks are assigned to: ${assignee.name}`);
+            else if (own.length) console.log(`Todoist tasks are assigned to the person: ${own.join(', ')}`);
+            if (own.length) console.log(`Tasks assigned in Todoist to these people are imported: ${own.join(', ')}`);
         } catch (error) {
             console.error('[Error] Could not read the Todoist project members:', error.message);
         }
@@ -91,7 +93,7 @@ async function main() {
     }
     const tracker = createTracker({
         db, todoist, people, readVoice, areas,
-        assigneeId: (person) => personUid.get(person) ?? assignee?.id ?? null,
+        assigneeId: (person) => assignee?.id ?? personUid.get(person) ?? null,
         memberName: (uid) => memberNames.get(String(uid)) || null,
     });
     // Tasks assigned by hand in Todoist to a team member (see "todoist" in config.json).
