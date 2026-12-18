@@ -55,7 +55,8 @@ function createTodoist(token) {
                 description,
                 ...(parentId ? { parent_id: parentId } : { section_id: sectionId }),
                 due_date: dueDate,
-                ...(responsibleUid && { responsible_uid: responsibleUid }),
+                // Todoist API v1 takes assignee_id; tasks it returns show it as responsible_uid.
+                ...(responsibleUid && { assignee_id: responsibleUid }),
                 labels: [label.replace(/\s+/g, '_')], // Todoist labels have no spaces
             }),
         getTask: (taskId) => request('GET', `/tasks/${encodeURIComponent(taskId)}`),
