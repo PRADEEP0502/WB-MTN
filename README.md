@@ -143,6 +143,11 @@ Record a normal WhatsApp voice message in Tamil, English or both. Say the name, 
 
 ## How to complete a task
 
+Short codes (small or capital letter):
+
+- **Reply to the task message** (text or voice) with only `s`: the work is started. With only `d`: the work is done, and the task is closed in Todoist.
+- Or send the task ID with the letter, in any watched group: `01s` started, `01d` done. Use this for the photo and for messages with more than one task.
+
 **Reply to the task message** (quote it) with one of these words:
 
 done, completed, finished, ok done, mudinjiduchu, mudichitten

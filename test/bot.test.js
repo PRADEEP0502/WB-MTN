@@ -656,6 +656,26 @@ test('ID codes: 01s starts a task, 01D (alone or as a reply) completes it', asyn
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 2);
 });
 
+test('a reply with only "s" starts the task, only "d" completes it', async () => {
+    const { calls, db, tracker, msg } = setup();
+    const row = (id) => db.prepare('SELECT status, started_by FROM tasks WHERE id = ?').get(id);
+    await tracker.handle(msg('m1', '@VT get key by 08.12.26'));
+    await tracker.handle(msg('m2', 'S', 1, 'm1'));
+    assert.deepEqual([row(1).status, row(1).started_by], ['pending', 'HOD']);
+    await tracker.handle(msg('m3', 'd', 2)); // not a reply
+    await tracker.handle(msg('m4', 'd', 2, 'unknown')); // not a reply to a task
+    assert.equal(row(1).status, 'pending');
+    await tracker.handle(msg('m5', 'd ', 3, 'm2')); // a reply to the "S" below the task
+    assert.equal(row(1).status, 'completed');
+    assert.ok(calls.some(([name]) => name === 'close'));
+
+    // Two tasks in one message: the ID is needed.
+    await tracker.handle(msg('m6', '@VT\n1. oil check\n2. clean filter', 4));
+    await tracker.handle(msg('m7', 'D', 5, 'm6'));
+    assert.deepEqual([row(2).status, row(3).status], ['pending', 'pending']);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 3);
+});
+
 test('a task is assigned to the person who must do it, if their Todoist login is known', async () => {
     assigneeIdForTest = (person) => ({ RK: 'U-RK' })[person] || 'U-BOSS';
     try {

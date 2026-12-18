@@ -117,6 +117,12 @@ function parseIdCodes(body) {
     return codes;
 }
 
+// Only "s" or "d", as a reply to a task message: 'start' or 'done'. Else null.
+function parseReplyCode(body) {
+    const m = /^\s*([sd])[\s.!]*$/i.exec(String(body));
+    return m && (m[1].toLowerCase() === 's' ? 'start' : 'done');
+}
+
 const PENDING_TITLE = 'Pending tasks';
 
 // Groups pending tasks by person and numbers them 1, 2, 3... in that order.
@@ -168,4 +174,5 @@ module.exports = {
     buildPendingText,
     parsePendingText,
     parseIdCodes,
+    parseReplyCode,
 };

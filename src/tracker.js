@@ -3,6 +3,7 @@
 const {
     parseTask,
     isCompletion,
+    taskNo,
     formatDuration,
     taskMs,
     buildTitle,
@@ -22,6 +23,7 @@ const {
     normalize,
     parsePendingText,
     parseIdCodes,
+    parseReplyCode,
 } = require('./list');
 const { areaByName, findArea, shortAreaName } = require('./areas');
 
@@ -217,21 +219,48 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         const found = parseIdCodes(message.body)
             .map((c) => ({ ...c, task: sql.byId.get(c.no) }))
             .filter((c) => c.task);
-        for (const { no, kind, task } of found) {
-            if (task.status !== 'pending') {
-                log(`[ID] ${no} is already ${task.status}: ${task.task_text}`);
-            } else if (kind === 'start') {
-                if (task.started_at) log(`[ID] ${no} was already started: ${task.task_text}`);
-                else {
-                    sql.start.run(at.toISOString(), message.sender, task.id);
-                    log(`[ID] ${no} started by ${message.sender}: ${task.task_text}`);
-                }
-            } else {
-                markDone({ tasks: [task], openVoice: null }, at.toISOString(), message.sender);
-                log(`[ID] ${no} done by ${message.sender}: ${task.task_text}`);
-            }
-        }
+        for (const { kind, task } of found) startOrFinish(task, kind, message, at);
         return found.length > 0;
+    }
+
+    function startOrFinish(task, kind, message, at) {
+        const no = taskNo(task.id);
+        if (task.status !== 'pending') {
+            log(`[ID] ${no} is already ${task.status}: ${task.task_text}`);
+        } else if (kind === 'done') {
+            markDone({ tasks: [task], openVoice: null }, at.toISOString(), message.sender);
+            log(`[ID] ${no} done by ${message.sender}: ${task.task_text}`);
+        } else if (task.started_at) {
+            log(`[ID] ${no} was already started: ${task.task_text}`);
+        } else {
+            sql.start.run(at.toISOString(), message.sender, task.id);
+            log(`[ID] ${no} started by ${message.sender}: ${task.task_text}`);
+        }
+    }
+
+    // A reply with only "s" or "d" to a task message. True if it was one.
+    function useReplyCode(message, at) {
+        const kind = message.quotedId && parseReplyCode(message.body);
+        if (!kind) return false;
+        const { rootId, target } = resolveReply(message.groupId, message.quotedId);
+        if (!target) {
+            log(`[Reply] "${message.body.trim()}" from ${message.sender} is not a reply to a known task`);
+            return true;
+        }
+        sql.addLink.run(message.groupId, message.id, rootId);
+        // More than one task in that message (a list, the photo): which one is not known.
+        if (new Set(target.tasks.map((t) => t.item)).size > 1) {
+            const ids = target.tasks.map((t) => taskNo(t.id)).join(', ');
+            log(`[Reply] "${message.body.trim()}" is for which task? Send the ID with it. Tasks: ${ids}`);
+            return true;
+        }
+        for (const task of target.tasks) startOrFinish(task, kind, message, at);
+        if (target.openVoice && kind === 'done') {
+            markDone({ tasks: [], openVoice: target.openVoice }, at.toISOString(), message.sender);
+        } else if (target.tasks.length === 0) {
+            log('[Reply] The voice message is not a task yet, so it can not be started. Send "s" again later');
+        }
+        return true;
     }
 
     // Finds tasks that someone completed or deleted directly in Todoist.
@@ -493,6 +522,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         }
         if (isPhotoCaption(message.body)) return; // linked when it was sent
         if (useIdCodes(message, at)) return;
+        if (useReplyCode(message, at)) return;
         const { rootId, target, direct } = resolveReply(message.groupId, message.quotedId);
         const numbers = parseDoneNumbers(message.body);
         const done = isCompletion(message.body) || numbers?.length > 0;
