@@ -289,7 +289,7 @@ ${tile(t.doneToday, 'Done today')}${tile(t.doneWeek, 'Done this week')}${tile(pc
 ${shown.map((r) => html`<tr><td>${r.person}</td><td class="n">${r.open}</td><td class="n ${r.overdue ? 'bad' : ''}">${r.overdue}</td><td class="n">${r.dueToday}</td><td>${bar(r)}</td>
 <td class="n">${r.doneWeek}</td><td class="n">${pct(r.onTimePct)}</td><td>${r.avgMs === null ? '-' : formatDuration(r.avgMs)}</td></tr>`)}
 </table></div><p class="soft">Red part of the bar: overdue. On time and average time: tasks done in the last ${RECENT_DAYS} days. Times count office hours only (8 am to 8 pm, not Sunday).</p></section>
-${taskList('Overdue', d.overdue, [['Target', (x) => toShortDate(x.dueDate)], ['Late by', (x) => `${x.daysLate} day${x.daysLate === 1 ? '' : 's'}`]])}
+${taskList('Overdue', d.overdue, [['Target', (x) => toShortDate(x.dueDate)], ['Overdue by', (x) => `${x.daysLate} day${x.daysLate === 1 ? '' : 's'}`]])}
 ${taskList('Target today', d.dueToday, [])}
 ${taskList('Done today', d.doneToday, [['Time taken', (x) => formatDuration(x.ms)], ['Result', (x) => (x.late ? 'Late' : 'On time')]])}`, user, { active: 'dashboard', title: 'Dashboard', refresh: 60 });
     }

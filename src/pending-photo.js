@@ -64,7 +64,7 @@ const PHOTO_STYLE = `
 #card td.mc { width: 150px; color: #333; }
 #card td.mc.none { color: #aaa; }
 #card td.due { width: 96px; white-space: nowrap; color: #333; }
-#card td.st { width: 108px; }
+#card td.st { width: 144px; }
 #card .tag { display: inline-block; white-space: nowrap; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; }
 #card .tag.late { background: #e10600; color: #fff; }
 #card .tag.today { background: #e8e8e8; color: #333; }
@@ -86,7 +86,7 @@ function photoCard(tasks, now) {
     const status = (t) => {
         const d = daysLate(t);
         if (d <= 0) return `<span class="tag today">${d === 0 ? 'Today' : d === -1 ? 'Tomorrow' : 'Pending'}</span>`;
-        return `<span class="tag late">Late ${d} day${d === 1 ? '' : 's'}</span>`;
+        return `<span class="tag late">Overdue ${d} day${d === 1 ? '' : 's'}</span>`;
     };
     const rows = numberPending(tasks)
         .map(({ name, tasks: own }) => [
@@ -105,7 +105,7 @@ function photoCard(tasks, now) {
 <div class="ptop">${logo}<div class="head-text"><div class="company">JUNIOR PROCESSING MILL</div>
 <h1>Maintenance Pending Works</h1><div class="sub">${toShortDate(today)} · ${timeLabel(now)}</div></div>
 <div class="stats"><div class="stat"><b>${tasks.length}</b><span>Pending</span></div>${
-    late ? `<div class="stat late"><b>${late}</b><span>Late</span></div>` : ''}</div></div>
+    late ? `<div class="stat late"><b>${late}</b><span>Overdue</span></div>` : ''}</div></div>
 ${body}
 <div class="foot"><span>Work started: send <b>ID + s</b> (01s) · Work done: send <b>ID + d</b> (01d)</span><span>Maintenance team</span></div>
 </div>`;
@@ -139,8 +139,8 @@ function photoCaption(tasks, now) {
         .map(({ name, tasks: own }) => [name, own.filter((t) => t.due_date < today).length])
         .filter(([, n]) => n > 0);
     const lateCount = late.reduce((sum, [, n]) => sum + n, 0);
-    const lines = [head, `${tasks.length} pending${lateCount ? ` · ${lateCount} late` : ''}`];
-    if (late.length) lines.push(`Late: ${late.map(([name, n]) => `${name} ${n}`).join(', ')}`);
+    const lines = [head, `${tasks.length} pending${lateCount ? ` · ${lateCount} overdue` : ''}`];
+    if (late.length) lines.push(`Overdue: ${late.map(([name, n]) => `${name} ${n}`).join(', ')}`);
     lines.push('Started: send ID + s (01s). Done: send ID + d (01d)');
     return lines.join('\n');
 }

@@ -163,7 +163,7 @@ The bot closes the Todoist task and adds a comment like "Completed in 1 days 3 h
 ## Pending work photo
 
 At 7:00 am and 7:00 pm, Monday to Saturday, the bot sends a photo of the pending work of all groups in `WA_GROUP_IDS` to one group.
-The photo shows each person's tasks with a number, and "Late" for tasks after their target date. It shows every pending task, also tasks with a later target date.
+The photo shows each person's tasks with a number, and "Overdue" for tasks after their target date. It shows every pending task, also tasks with a later target date.
 The message also has the same list as text. Reply to it with the number, for example `1 done`, to complete a task.
 
 Set it in `.env`:
