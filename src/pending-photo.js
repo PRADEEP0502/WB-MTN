@@ -107,7 +107,7 @@ function photoCard(tasks, now) {
 <div class="stats"><div class="stat"><b>${tasks.length}</b><span>Pending</span></div>${
     late ? `<div class="stat late"><b>${late}</b><span>Overdue</span></div>` : ''}</div></div>
 ${body}
-<div class="foot"><span>Work started: send <b>ID + s</b> (01s) · Work completed: send <b>ID + c</b> (01c)</span><span>Maintenance team</span></div>
+<div class="foot"><span>Work starts: first send <b>ID + s</b> (01s) · Work completed: then send <b>ID + c</b> (01c)</span><span>Maintenance team</span></div>
 </div>`;
 }
 
@@ -141,7 +141,9 @@ function photoCaption(tasks, now) {
     const lateCount = late.reduce((sum, [, n]) => sum + n, 0);
     const lines = [head, `${tasks.length} pending${lateCount ? ` · ${lateCount} overdue` : ''}`];
     if (late.length) lines.push(`Overdue: ${late.map(([name, n]) => `${name} ${n}`).join(', ')}`);
-    lines.push('Started: send ID + s (01s). Completed: send ID + c (01c)');
+    const early = tasks.filter((t) => t.early_c_by && !t.started_at).map((t) => taskNo(t.id));
+    if (early.length) lines.push(`Not completed, S was not sent: ${early.join(', ')}`);
+    lines.push('Start: first send ID + s (01s). Completed: then send ID + c (01c)');
     return lines.join('\n');
 }
 

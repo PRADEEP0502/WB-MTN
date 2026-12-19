@@ -215,8 +215,9 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
             : t.due_date === today ? 'Today'
             : t.due_date === addDays(today, 1) ? 'Tomorrow' : null;
         const last = done ? `Took ${time(taskMs(t))}` : t.started_at ? `Started by ${initials(teamMember(t.started_by, workers()) || t.started_by || '-')}` : `Target ${toShortDate(t.due_date)}`;
+        const noStart = !done && !t.started_at && t.early_c_by;
         return html`<a class="task" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t.id)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span>${pill(state, label)}</span>
-<span class="t2">${t.task_text}</span><span class="t3"><span class="who">${avatar(t.assignee, 'mini')}${t.assignee}</span><span>${last}</span></span></a>`;
+<span class="t2">${t.task_text}</span><span class="t3"><span class="who">${avatar(t.assignee, 'mini')}${t.assignee}</span>${noStart ? html`<span class="bad">C without S</span>` : html`<span>${last}</span>`}</span></a>`;
     }
 
     function homePage(user) {
@@ -393,6 +394,7 @@ ${row('Given by', t.assigned_by || '-')}
 ${row('Given on', when(t.assigned_at))}
 ${row('Target', toShortDate(t.due_date))}
 ${row('Started', t.started_at ? html`${when(t.started_at)} by ${t.started_by || '-'}` : '-')}
+${!done && !t.started_at && t.early_c_by ? row('Not completed', html`<span class="bad">${t.early_c_by} sent C without S. First send ${taskNo(t.id)}s, then ${taskNo(t.id)}c.</span>`) : ''}
 ${row('Completed on', done ? when(t.completed_at) : '-')}
 ${row('Completed by', done ? t.completed_by || '-' : '-')}
 ${row(done ? 'Time taken' : 'Open for', `${time(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} (office hours)`)}

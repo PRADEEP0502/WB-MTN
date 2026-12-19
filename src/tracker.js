@@ -70,6 +70,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         byId: db.prepare('SELECT * FROM tasks WHERE id = ?'),
         start: db.prepare(`UPDATE tasks SET started_at = ?, started_by = ?
             WHERE id = ? AND status = 'pending' AND started_at IS NULL`),
+        // C was sent without S before it: the app and the photo caption show it.
+        earlyC: db.prepare('UPDATE tasks SET early_c_by = ? WHERE id = ?'),
         startNotes: db.prepare(`SELECT * FROM tasks WHERE started_at IS NOT NULL
             AND started_noted IS NULL AND todoist_task_id IS NOT NULL ORDER BY id`),
         setStartNoted: db.prepare("UPDATE tasks SET started_noted = '1' WHERE id = ?"),
@@ -250,7 +252,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         const found = parseIdCodes(message.body)
             .map((c) => ({ ...c, task: sql.byId.get(c.no) }))
             .filter((c) => c.task);
-        for (const { kind, task } of found) startOrFinish(task, kind, message, at);
+        for (const { kind, no } of found) startOrFinish(sql.byId.get(no), kind, message, at);
         return found.length > 0;
     }
 
@@ -258,6 +260,9 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         const no = taskNo(task.id);
         if (task.status !== 'pending') {
             log(`[ID] ${no} is already ${task.status}: ${task.task_text}`);
+        } else if (kind === 'done' && !task.started_at) {
+            sql.earlyC.run(message.sender, task.id);
+            log(`[ID] ${no} is not completed, ${message.sender} sent C without S. First S, then C: ${task.task_text}`);
         } else if (kind === 'done') {
             markDone({ tasks: [task], openVoice: null }, at.toISOString(), message.sender);
             log(`[ID] ${no} done by ${message.sender}: ${task.task_text}`);
@@ -286,10 +291,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             return true;
         }
         for (const task of target.tasks) startOrFinish(task, kind, message, at);
-        if (target.openVoice && kind === 'done') {
-            markDone({ tasks: [], openVoice: target.openVoice }, at.toISOString(), message.sender);
-        } else if (target.tasks.length === 0) {
-            log('[Reply] The voice message is not a task yet, so it can not be started. Send "s" again later');
+        if (target.tasks.length === 0) {
+            log('[Reply] The voice message is not a task yet. Send "s" again later, then "c"');
         }
         return true;
     }

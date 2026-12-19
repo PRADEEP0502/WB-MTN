@@ -618,6 +618,7 @@ test('pending photo shows all watched groups, and an ID code works from another 
     assert.match(html, /oil check/); // target is tomorrow
     assert.match(html, />Tomorrow</);
     assert.doesNotMatch(html, /other work/);
+    await tracker.handle(msg('m4s', '01s', 1, null, 'L3')); // task 01 is from L2
     await tracker.handle(msg('m4', '01d', 1, null, 'L3')); // task 01 is from L2
     assert.equal(db.prepare('SELECT status FROM tasks WHERE id = 1').get().status, 'completed');
 });
@@ -653,7 +654,10 @@ test('ID codes: 01s starts a task, 01D (alone or as a reply) completes it', asyn
     await tracker.handle(msg('m4', 'work finished 01D', 2, 'm2'));
     assert.equal(row(1).status, 'completed');
     assert.equal(row(2).status, 'pending'); // the reply was to task 02, but the ID says 01
-    await tracker.handle(msg('m5', '02d', 3));
+    await tracker.handle(msg('m5', '02c', 3)); // no S before it
+    assert.equal(row(2).status, 'pending');
+    assert.equal(db.prepare('SELECT early_c_by FROM tasks WHERE id = 2').get().early_c_by, 'HOD');
+    await tracker.handle(msg('m6', '02s 02c', 4));
     assert.equal(row(2).status, 'completed');
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 2);
 });
@@ -676,9 +680,13 @@ test('a reply with only "s" starts the task, only "c" (or the older "d") complet
     await tracker.handle(msg('m7', 'D', 5, 'm6'));
     assert.deepEqual([row(2).status, row(3).status], ['pending', 'pending']);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 3);
-    await tracker.handle(msg('m8', '02c', 6));
+    await tracker.handle(msg('m8', '02s', 6));
+    await tracker.handle(msg('m8b', '02c', 6));
     await tracker.handle(msg('m9', '@VT get rope', 7));
-    await tracker.handle(msg('m10', 'd', 8, 'm9'));
+    await tracker.handle(msg('m10', 'd', 8, 'm9')); // no S before it
+    assert.equal(row(4).status, 'pending');
+    await tracker.handle(msg('m11', 's', 9, 'm9'));
+    await tracker.handle(msg('m12', 'd', 10, 'm9'));
     assert.deepEqual([row(2).status, row(3).status, row(4).status], ['completed', 'pending', 'completed']);
 });
 
