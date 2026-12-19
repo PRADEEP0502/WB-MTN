@@ -48,16 +48,16 @@ const avatar = (name, size = '') => html`<span class="avatar ${size}" aria-hidde
 
 // A ring that is filled up to pct.
 const RING = 2 * Math.PI * 42;
-const ring = (pct, name) => html`<span class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42"/><circle class="part" cx="50" cy="50" r="42" stroke-dasharray="${((pct / 100) * RING).toFixed(1)} ${RING.toFixed(1)}" transform="rotate(-90 50 50)"/></svg><span><b>${pct}%</b>${name}</span></span>`;
+const ring = (pct, name, text = `${pct}%`) => html`<span class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="42"/><circle class="part" cx="50" cy="50" r="42" stroke-dasharray="${((pct / 100) * RING).toFixed(1)} ${RING.toFixed(1)}" transform="rotate(-90 50 50)"/></svg><span><b>${text}</b>${name}</span></span>`;
 
-const roleName = (opts) => (opts.role ? 'Sees all' : opts.tl ? 'Team leader' : 'Team member');
+const roleName = (opts) => (opts.role ? `${opts.role} · sees everybody` : opts.tl ? 'Team leader' : 'Team member');
 
-// The pages that are under "More" on a phone: key, address, name, what it is.
+// The pages that are under "More" on a phone: key, address, name.
 const extraLinks = (user, opts) => [
-    ['photo', '/photo', 'Pending photo', 'What the bot sends to the group'],
-    ['marks', '/marks', 'Marks', 'Weekly marks from 1 to 10'],
-    ...(opts.tl || opts.role ? [['pending', '/pending', 'Pending tasks', 'Share the list on WhatsApp']] : []),
-    ...(user && !opts.role ? [['history', `/history?person=${encodeURIComponent(user)}`, 'My history', 'My older weeks']] : []),
+    ['photo', '/photo', 'Pending photo'],
+    ['marks', '/marks', 'Marks'],
+    ...(opts.tl || opts.role ? [['pending', '/pending', 'Pending tasks']] : []),
+    ...(user && !opts.role ? [['history', `/history?person=${encodeURIComponent(user)}`, 'My history']] : []),
 ];
 
 // opts: { active, title, refresh, tl, role, back }. tl: the user has team members.
@@ -110,21 +110,22 @@ const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
 const workView = (work) => html`<ul class="facts">
 <li><b>${work.given}</b>New</li><li><b>${work.done}</b>Completed</li><li><b>${work.onTime}</b>On time</li>
 <li><b>${work.open}</b>Open</li><li><b>${work.overdue}</b>Overdue</li>
-<li><b>${work.avgMs === null ? '-' : time(work.avgMs)}</b>Average time</li></ul>
-${work.list.length === 0 ? html`<p class="soft" style="margin:14px 0 0">No tasks in this week.</p>` : html`<details style="margin-top:8px"><summary>Show the tasks (${work.list.length})</summary><ul class="plain">${work.list.map((t) => html`<li>${t.text}
+<li><b>${work.avgMs === null ? '-' : time(work.avgMs)}</b>Average</li></ul>
+${work.list.length === 0 ? '' : html`<details class="inner"><summary>Tasks of this week (${work.list.length})</summary><ul class="plain">${work.list.map((t) => html`<li>${t.text}
 <small>Target ${toShortDate(t.dueDate)} · <span class="${t.late ? 'bad' : ''}">${t.done ? (t.late ? 'Completed late' : 'Completed') : t.late ? 'Overdue' : 'Open'}</span>${t.done ? ` · ${time(t.ms)}` : ''}</small></li>`)}</ul></details>`}`;
 
-const markText = (row) =>
-    row ? html`<b>${row.mark} / ${MAX_MARK}</b>${row.remark ? html` <span class="soft">${row.remark}</span>` : ''}` : 'Not given yet';
+const workLine = (work) => [`${work.done} completed`, work.open && `${work.open} open`, work.overdue && `${work.overdue} overdue`]
+    .filter(Boolean).map((part) => part.replace(/ /g, '\u00a0')).join(' · '); // a line breaks only between the parts
+
+// A mark with its reason, in full and as a small box.
+const markView = (title, row) => html`<div class="given"><span class="score ${row ? '' : 'empty'}">${row ? row.mark : '-'}</span><div>${title}<small>${row ? html`<span>${row.mark} / ${MAX_MARK}</span>${row.remark ? html` · ${row.remark}` : ''}` : 'Not given yet'}</small></div></div>`;
+const markBox = (kind, row) => html`<span class="mini-mark ${row ? '' : 'empty'}"><small>${kind}</small>${row ? row.mark : '-'}</span>`;
 
 const markForm = (person, week, old, title) => html`<form class="mark" method="post" action="/mark">
 <input type="hidden" name="person" value="${person}"><input type="hidden" name="week" value="${week}">
-<label>${title}<select name="mark" required><option value="">Choose</option>${Array.from(
-    { length: MAX_MARK },
-    (_, i) => MAX_MARK - i,
-).map((n) => html`<option ${old?.mark === n ? 'selected' : ''}>${n}</option>`)}</select></label>
-<label class="grow">Reason<input name="remark" maxlength="500" value="${old?.remark}"></label>
-<button>${old ? 'Change' : 'Save'}</button></form>`;
+<fieldset><legend>${title}</legend><div class="numbers">${Array.from({ length: MAX_MARK }, (_, i) => i + 1).map((n) => html`<label><input type="radio" name="mark" value="${n}" required ${old?.mark === n ? 'checked' : ''}><span>${n}</span></label>`)}</div></fieldset>
+<label>Reason<input name="remark" maxlength="500" value="${old?.remark}" placeholder="Why this mark?"></label>
+<button>${old ? 'Change the mark' : 'Save the mark'}</button></form>`;
 
 // readTasks() gives all rows of the bot's task table, readAreas() the machines with
 // their category.
@@ -168,27 +169,33 @@ function createMarksServer({ team, marks, readTasks, readAreas = () => [], photo
         return { token: marks.startSession(name, Date.now() + SESSION_DAYS * 86400000) };
     }
 
-    function marksPage(user, askedWeek, error) {
+    // show: the person whose card is open (after saving, or after a mistake).
+    function marksPage(user, askedWeek, { show, saved, error } = {}) {
         const weeks = openWeeks(now());
         const week = weeks.includes(askedWeek) ? askedWeek : weeks[0];
         const tasks = readTasks();
         const tl = team.get(user).tl;
         const members = seesAll(user) ? workers() : membersOf(user);
+        const withTl = members.filter((person) => team.get(person).tl);
+        const given = withTl.filter((person) => marks.marksOf(person)[week]?.TL).length;
+        const older = (person) => html`<a class="older" href="/history?person=${encodeURIComponent(person)}">Older weeks${icon('go')}</a>`;
         const mine = tl && marks.marksOf(user)[week];
 
-        return view(html`<div class="head"><div><h1>Marks</h1><p class="soft">${weekName(week)}</p></div></div>
-${error ? html`<p class="bad" role="alert">${error}</p>` : ''}
+        return view(html`<div class="head"><h1>Marks</h1></div>
 <nav class="chips" aria-label="Week">${weeks.map((w, i) => html`<a href="/marks?week=${w}" ${current(w === week)}>${i ? 'Last week' : 'This week'}</a>`)}</nav>
-${tl ? html`<section class="card"><div class="title" style="margin:0"><h2>My work</h2><a href="/history?person=${encodeURIComponent(user)}">Older weeks</a></div>
-${workView(weekWork(tasks, user, week, now()))}
-${mine?.TL ? html`<p style="margin:14px 0 4px">My mark: ${markText(mine.TM)}</p><p class="soft">Your TL finished this week, so your mark cannot change.</p>` : markForm(user, week, mine?.TM, 'My mark (TM)')}</section>` : ''}
-${members.map((person) => {
-    const given = marks.marksOf(person)[week];
-    return html`<section class="card"><div class="title" style="margin:0"><h2>${person}</h2><a href="/history?person=${encodeURIComponent(person)}">Older weeks</a></div>
-${workView(weekWork(tasks, person, week, now()))}<p style="margin:14px 0 4px">Own mark (TM): ${markText(given?.TM)}</p>
-${team.get(person).tl === user ? markForm(person, week, given?.TL, 'TL mark') : html`<p style="margin:0">TL mark: ${markText(given?.TL)}</p>`}</section>`;
-})}
-${!tl && members.length === 0 ? html`<p>You have no TL and no team members in team.json.</p>` : ''}`, user, { active: 'marks', title: 'Marks', back: MORE });
+${error ? html`<p class="note wrong" role="alert">${error}</p>` : ''}${saved ? html`<p class="note" role="status">${icon('ok')}The mark is saved.</p>` : ''}
+${withTl.length === 0 ? '' : html`<section class="card sum"><div class="sum-top">${ring(Math.round((given / withTl.length) * 100), 'TL marks', `${given}/${withTl.length}`)}<div><span class="soft small">${weekName(week)}</span><h2 class="say">${given === withTl.length ? 'All marks are given' : `${withTl.length - given} still to give`}</h2>
+<span class="soft small">TM is the person's own mark, TL is the mark from the team leader.</span></div></div></section>`}
+${tl ? html`<section><div class="title"><h2>My work</h2><span class="soft small">${weekName(week)}</span></div><div class="card">${workView(weekWork(tasks, user, week, now()))}
+${mine?.TL ? html`${markView('My mark', mine.TM)}<p class="soft small">Your TL finished this week, so your mark cannot change.</p>` : markForm(user, week, mine?.TM, 'My mark for this week')}${older(user)}</div></section>` : ''}
+${members.length === 0 ? '' : html`<div class="title"><h2>Team</h2></div>${members.map((person) => {
+    const row = marks.marksOf(person)[week];
+    const work = weekWork(tasks, person, week, now());
+    const hasTl = Boolean(team.get(person).tl);
+    return html`<details class="list person" ${person === show ? 'open' : ''}><summary class="row">${avatar(person)}<div>${person}<small>${workLine(work)}</small></div>${hasTl ? html`<span class="two-marks">${markBox('TM', row?.TM)}${markBox('TL', row?.TL)}</span>` : ''}</summary>
+<div class="inside">${workView(work)}${hasTl ? html`${markView('Own mark (TM)', row?.TM)}${team.get(person).tl === user ? markForm(person, week, row?.TL, `Your mark for ${person}`) : markView('TL mark', row?.TL)}` : html`<p class="soft small" style="margin:14px 0 0">This person has no TL, so no marks are given.</p>`}${older(person)}</div></details>`;
+})}`}
+${!tl && members.length === 0 ? html`<div class="card none">You have no TL and no team members in team.json.</div>` : ''}`, user, { active: 'marks', title: 'Marks', back: MORE });
     }
 
     // One task as a card. It is used on Home and on Tasks.
@@ -236,32 +243,68 @@ ${people.length < 2 ? '' : html`<section><div class="title"><h2>Team</h2></div><
 
     function morePage(user) {
         const opts = rights(user);
+        const at = now();
+        const week = openWeeks(at)[0];
+        const tasks = readTasks();
+        const people = seesAll(user) ? workers() : membersOf(user);
+        const withTl = people.filter((person) => team.get(person).tl);
+        const given = withTl.filter((person) => marks.marksOf(person)[week]?.TL).length;
+        const mine = marks.marksOf(user);
+        const pending = pendingOf(user, tasks).length;
+        const own = buildDashboard(tasks, peopleOf(user), at).totals;
+        const about = {
+            photo: photo ? `Next: ${nextPhotoText(at)}` : 'The photo is off',
+            marks: withTl.length ? `${given} of ${withTl.length} TL marks given this week`
+                : team.get(user).tl ? (mine[week]?.TM ? `My mark this week: ${mine[week].TM.mark}` : 'Give your mark for this week') : 'Weekly marks from 1 to 10',
+            pending: 'Share the list on WhatsApp',
+            history: Object.keys(mine).length ? `Weeks with marks: ${Object.keys(mine).length}` : 'No marks yet',
+        };
+        const badge = { pending: pending ? html`<span class="badge">${pending}</span>` : '' };
+        const links = extraLinks(user, opts);
+        const group = (title, keys) => {
+            const shown = links.filter(([key]) => keys.includes(key));
+            return shown.length === 0 ? '' : html`<div class="title"><h2>${title}</h2></div><ul class="list">${shown.map(([key, href, name]) => html`<li><a class="row" href="${href}"><span class="sign ${key}">${icon(key)}</span><div>${name}<small>${about[key]}</small></div>${badge[key] || ''}${icon('go')}</a></li>`)}</ul>`;
+        };
         return view(html`<div class="head"><h1>More</h1></div>
-<div class="card" style="display:flex;align-items:center;gap:16px">${avatar(user, 'big')}<div><h2>${user}</h2><span class="soft">${roleName(opts)}</span></div></div>
-<ul class="list">${extraLinks(user, opts).map(([key, href, name, about]) => html`<li><a class="row" href="${href}"><span class="sign">${icon(key)}</span><div>${name}<small>${about}</small></div>${icon('go')}</a></li>`)}</ul>
-<ul class="list"><li><details><summary class="row"><span class="sign">${icon('phone')}</span><div>Put the app on my phone<small>iPhone and Android</small></div></summary>
-<ol class="steps"><li><b>iPhone:</b> open this page in Safari, press Share, then <b>Add to Home Screen</b>.</li><li><b>Android:</b> open this page in Chrome, press the three dots, then <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Open ${look.APP_NAME} from the new icon and log in once.</li></ol></details></li></ul>
-<form class="list" method="post" action="/logout"><button class="row out">Log out</button></form>`, user, { active: 'more', title: 'More' });
+<section class="hero profile"><span class="who-am-i">${avatar(user, 'big')}<span><strong>${user}</strong>${roleName(opts)}</span></span>
+<ul><li><b>${own.open}</b>Open</li><li><b>${own.overdue}</b>Overdue</li><li><b>${own.doneWeek}</b>Completed this week</li></ul></section>
+${group('Work', ['pending', 'photo'])}${group('Performance', ['marks', 'history'])}
+<div class="install"><div class="title"><h2>App</h2></div><div class="list"><details><summary class="row"><span class="sign phone">${icon('phone')}</span><div>Put the app on my phone<small>iPhone and Android</small></div></summary>
+<div class="inside"><h3>iPhone</h3><ol class="steps"><li>Open this page in <b>Safari</b></li><li>Press <b>Share</b></li><li>Press <b>Add to Home Screen</b></li></ol>
+<h3>Android</h3><ol class="steps"><li>Open this page in <b>Chrome</b></li><li>Press the <b>three dots</b></li><li>Press <b>Install app</b> or <b>Add to Home screen</b></li></ol>
+<p class="soft small" style="margin:12px 0 0">Then open ${look.APP_NAME} from the new icon and log in once.</p></div></details></div></div>
+<form class="list" method="post" action="/logout" style="margin-top:24px"><button class="row out">${icon('out')}Log out</button></form>
+<p class="sign-off"><img src="/app/mark.png" alt="" width="40" height="40"><b>${look.APP_NAME}</b>Maintenance work</p>`, user, { active: 'more', title: 'More' });
     }
 
     // The bot never sends messages. This page only prepares the text, and the TL
     // sends it from their own WhatsApp.
-    function pendingPage(user) {
+    const pendingOf = (user, tasks) => {
         const members = seesAll(user) ? peopleOf(user) : membersOf(user);
-        if (members.length === 0) return null;
         const today = toIsoDate(now());
-        const pending = readTasks().filter(
-            (t) => t.status === 'pending' && t.due_date <= today && members.includes(t.assignee),
-        );
+        return tasks.filter((t) => t.status === 'pending' && t.due_date <= today && members.includes(t.assignee));
+    };
+
+    function pendingPage(user) {
+        if (!seesAll(user) && membersOf(user).length === 0) return null;
+        const today = toIsoDate(now());
+        const pending = pendingOf(user, readTasks());
+        const opts = { active: 'pending', title: 'Pending tasks', back: MORE };
         if (pending.length === 0) {
-            return view(html`<div class="head"><h1>Pending tasks</h1></div><div class="card"><h2>Nothing is pending</h2>
-<p>All tasks with a target up to today are completed.</p></div>`, user, { active: 'pending', title: 'Pending tasks', back: MORE });
+            return view(html`<div class="head"><h1>Pending tasks</h1></div><div class="card none">${icon('ok')}Nothing is pending. All tasks with a target up to today are completed.</div>`, user, opts);
         }
         const text = buildPendingText(pending, today);
-        return view(html`<div class="head"><h1>Pending tasks</h1></div><section class="card"><h2>Pending tasks: ${pending.length}</h2>
-<p class="soft">Tasks with a target up to today. Press the button, choose the group in WhatsApp and send.</p>
-<p><a class="button" href="https://wa.me/?text=${encodeURIComponent(text)}">Share on WhatsApp</a></p>
-<label for="text">Or copy this text</label><textarea id="text" readonly>${text}</textarea></section>`, user, { active: 'pending', title: 'Pending tasks', back: MORE });
+        const overdue = pending.filter((t) => t.due_date < today).length;
+        const people = [...new Set(pending.map((t) => t.assignee))].sort((a, b) => a.localeCompare(b));
+        return view(html`<div class="head"><h1>Pending tasks</h1></div>
+<section class="card"><div class="count"><b class="huge">${pending.length}</b><span>pending<small>${overdue} overdue · ${pending.length - overdue} for today</small></span></div>
+<a class="button share" href="https://wa.me/?text=${encodeURIComponent(text)}">${icon('share')}Share on WhatsApp</a>
+<p class="soft small" style="margin:10px 0 0">WhatsApp opens with the list. Choose the group and send it yourself.</p>
+<details class="inner"><summary>See or copy the message</summary><textarea readonly aria-label="The message">${text}</textarea></details></section>
+${people.map((person) => {
+    const list = pending.filter((t) => t.assignee === person).sort((a, b) => a.due_date.localeCompare(b.due_date));
+    return html`<section><div class="title"><h2>${person}</h2><span class="soft small">${list.length} pending</span></div><div class="tasks">${list.map(taskCard)}</div></section>`;
+})}`, user, opts);
     }
 
     // A team member sees only their own marks. The TL, the MD and the Admin see both.
@@ -273,17 +316,20 @@ ${people.length < 2 ? '' : html`<section><div class="title"><h2>Team</h2></div><
         const kinds = isTl ? ['TM', 'TL'] : ['TM'];
         const average = (kind) => {
             const all = Object.values(weeks).filter((w) => w[kind]).map((w) => w[kind].mark);
-            return all.length ? (all.reduce((a, b) => a + b) / all.length).toFixed(1) : '-';
+            return all.length ? all.reduce((a, b) => a + b) / all.length : null;
+        };
+        const averageRing = (kind) => {
+            const value = average(kind);
+            return ring(((value ?? 0) / MAX_MARK) * 100, kinds.length > 1 ? kind : 'Average', value === null ? '-' : value.toFixed(1));
         };
         const shown = Object.keys(weeks).filter((w) => kinds.some((k) => weeks[w][k])).sort().reverse();
-        return view(html`<div class="head"><h1>${person}: all weeks</h1></div><section class="card">
-${shown.length === 0 ? html`<p class="soft" style="margin:0">No marks yet.</p>` : html`<p>${kinds.map((k) => html`Average ${k} mark: <b>${average(k)}</b> &nbsp; `)}</p><ul class="plain">
-${shown.map((w) => {
-    const work = weekWork(tasks, person, w, now());
-    return html`<li>${weekName(w)}<small>${work.done} completed · ${work.onTime} on time · ${work.overdue} overdue</small>${kinds.map((k) => html`<div>${k} mark: ${markText(weeks[w][k])}</div>`)}</li>`;
-})}</ul>`}</section>`, user, {
+        const title = person === user ? 'My history' : person;
+        return view(html`<div class="head"><h1>${title}</h1></div>
+${shown.length === 0 ? html`<div class="card none">${icon('marks')}No marks yet. They are shown here week by week.</div>` : html`<section class="card sum rings">${kinds.map(averageRing)}<div><b>Average mark</b><span class="soft small">of ${shown.length} week${shown.length === 1 ? '' : 's'}, from 1 to ${MAX_MARK}</span></div></section>
+<div class="title"><h2>Week by week</h2></div>${shown.map((w) => html`<section class="card week"><div class="week-name">${weekName(w)}<small>${workLine(weekWork(tasks, person, w, now()))}</small></div>
+${kinds.map((k) => markView(k === 'TL' ? 'TL mark' : person === user ? 'My mark' : 'Own mark (TM)', weeks[w][k]))}</section>`)}`}`, user, {
             active: person === user ? 'history' : 'marks',
-            title: person === user ? 'My history' : person,
+            title,
             back: person === user ? MORE : { href: '/marks', name: 'Marks' },
         });
     }
@@ -420,18 +466,25 @@ ${categories.length > 1 ? html`<div class="title"><h2>Category</h2></div>${lines
         return null;
     }
 
+    const nextPhotoText = (at) => {
+        const next = nextPhoto(at);
+        if (!next) return '-';
+        const date = toIsoDate(next);
+        const day = date === toIsoDate(at) ? 'Today' : date === addDays(toIsoDate(at), 1) ? 'Tomorrow' : toShortDate(date);
+        return `${day} at ${when(next.toISOString()).slice(9)}`;
+    };
+
     function photoPage(user) {
         const at = now();
-        const today = toIsoDate(at);
         const pending = readTasks().filter((t) => t.status === 'pending'
             && (photo ? (photo.groupIds || [photo.groupId]).includes(t.group_id) : peopleOf(user).includes(t.assignee)))
             .sort((a, b) => a.id - b.id); // the same order as the bot, so the numbers are the same
-        const next = photo && nextPhoto(at);
-        const nextText = next ? `${toIsoDate(next) === today ? 'Today' : toShortDate(toIsoDate(next))} at ${when(next.toISOString()).slice(9)}` : '';
-        return view(html`<div class="head"><div><h1>Pending photo</h1>
-<p class="soft">${photo ? `The bot sends this photo to the group at ${photo.times.join(' and ')}, Monday to Saturday. Next: ${nextText}.` : 'The photo is off: PENDING_PHOTO_GROUP is empty in .env.'}</p></div></div>
-<section class="card photo-page"><h2>If it was sent now</h2><p class="soft">This page only shows the photo. It does not send anything.</p>
-<div class="photo-wrap">${new Html(photoCard(pending, at))}</div></section>`, user, { active: 'photo', title: 'Pending photo', refresh: 60, back: MORE });
+        return view(html`<div class="head"><h1>Pending photo</h1></div>
+${photo ? html`<section class="card photo-next"><span class="sign photo">${icon('history')}</span><div><span class="soft small">Next photo to the group</span><strong>${nextPhotoText(at)}</strong><span class="soft small">Every day at ${photo.times.join(' and ')}, not on Sunday</span></div></section>`
+        : html`<div class="card none">The photo is off: PENDING_PHOTO_GROUP is empty in .env.</div>`}
+<div class="title"><h2>How it looks now</h2><span class="soft small">${pending.length} pending</span></div>
+<div class="photo-wrap">${new Html(photoCard(pending, at))}</div>
+<p class="soft small foot">This page only shows the photo. The bot sends it at the time above.</p>`, user, { active: 'photo', title: 'Pending photo', refresh: 60, back: MORE });
     }
 
     // Back from a task goes to the list it was opened from, with its filter.
@@ -495,9 +548,9 @@ ${categories.length > 1 ? html`<div class="title"><h2>Category</h2></div>${lines
                 try {
                     marks.giveMark({ ...form, by: user }, now());
                 } catch (error) {
-                    return send(400, marksPage(user, form.week, error.message));
+                    return send(400, marksPage(user, form.week, { show: form.person, error: error.message }));
                 }
-                return go(`/marks?week=${encodeURIComponent(form.week)}`);
+                return go(`/marks?${new URLSearchParams({ week: form.week, saved: form.person })}`);
             }
         }
         if (req.method === 'GET') {
@@ -507,7 +560,7 @@ ${categories.length > 1 ? html`<div class="title"><h2>Category</h2></div>${lines
             if (!user) return send(200, loginPage());
             if (url.pathname === '/') return send(200, homePage(user));
             if (url.pathname === '/more') return send(200, morePage(user));
-            if (url.pathname === '/marks') return send(200, marksPage(user, url.searchParams.get('week')));
+            if (url.pathname === '/marks') return send(200, marksPage(user, url.searchParams.get('week'), { show: url.searchParams.get('saved'), saved: url.searchParams.has('saved') }));
             if (url.pathname === '/tasks') return send(200, tasksPage(user, url.searchParams));
             if (url.pathname === '/machines') return send(200, machinesPage(user));
             if (url.pathname === '/charts') return send(200, reportsPage(user, url.searchParams.get('days')));

@@ -127,6 +127,7 @@ test('the web page', async (t) => {
 
     assert.equal((await boss.mark({ person: 'VT', mark: 4, remark: 'secret reason' })).status, 303);
     assert.equal((await other.mark({ person: 'VT', mark: 1 })).status, 400);
+    assert.match((await boss.get(`/marks?week=${week}&saved=VT`))[1], /The mark is saved/);
     assert.equal((await boss.mark({ person: 'VT', mark: 1 }, { origin: 'http://evil.test' })).status, 403);
     assert.match((await boss.get('/history?person=VT'))[1], /secret reason/);
 
@@ -134,7 +135,7 @@ test('the web page', async (t) => {
     for (const name of ['CHIEF', 'ADMIN']) {
         const top = await logIn(name);
         const [, home] = await top.get('/marks');
-        assert.match(home, /TL mark: <b>4 \/ 10/);
+        assert.match(home, /TL mark<small><span>4 \/ 10/);
         assert.equal(home.includes('action="/mark"'), false);
         assert.equal(home.includes('My history'), false);
         assert.match((await top.get('/history?person=VT'))[1], /secret reason/);
@@ -155,7 +156,7 @@ test('the web page', async (t) => {
 
     // Only the TL can prepare the pending list. Tasks for later days are not in it.
     const [, pending] = await boss.get('/pending');
-    assert.match(pending, /Pending tasks: 1</);
+    assert.match(pending, /class="huge">1<\/b>/);
     assert.match(pending, /wa\.me\/\?text=\*Pending%20tasks%2016\.12\.26\*/);
     assert.match(pending, /1\. overdue \(target 15\.12\.26\)/);
     assert.equal((await vt.get('/pending'))[0], 403);
