@@ -236,7 +236,15 @@ After logging in, press **Dashboard** (or open http://localhost:3000/dashboard).
 
 A TL sees their team. A TM sees only their own tasks. The page updates itself every minute.
 
-To open the page from phones on the office Wi-Fi, put `MARKS_HOST=0.0.0.0` in `.env` and start it again. The page has no encryption (http), so use it only on a Wi-Fi that you trust, never on the internet.
+To open the page from phones on the office Wi-Fi, put `MARKS_HOST=0.0.0.0` in `.env` and start it again. This address has no encryption (http), so use it only on a Wi-Fi that you trust.
+
+To open the page from any network, use Tailscale Funnel on the server. It gives a safe https address:
+
+```
+tailscale funnel --bg --https=10000 3000
+```
+
+Use a free port (443, 8443 or 10000), so other apps on the server keep their address. To stop it: `tailscale funnel --https=10000 off`. Never open port 3000 on the router. Everybody with the address sees the login page, but only a name with its PIN gets in. After 5 wrong PINs a name is blocked for 15 minutes.
 
 ## Time taken
 

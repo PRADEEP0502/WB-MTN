@@ -12,7 +12,8 @@ const insights = require('./insights');
 const { barChart, CHART_STYLE } = require('./charts');
 const { photoCard, PHOTO_STYLE } = require('./pending-photo');
 
-const MAX_TRIES = 5;
+const MAX_TRIES = 5; // wrong PINs for one name
+const MAX_TRIES_ALL = 50; // wrong PINs for all names together
 const BLOCK_MS = 15 * 60000;
 const SESSION_MS = 12 * 3600000;
 
@@ -173,10 +174,11 @@ ${opts.refresh ? html`<meta http-equiv="refresh" content="${opts.refresh}">` : '
 </aside><div><div class="top">Overview / <b>${opts.title || 'Task tracker'}</b></div><main class="content">${body}</main></div></div></body></html>`;
 };
 
-const loginPage = (names, error) => page(html`<div class="card narrow"><div class="brand">${LOGO} Task tracker</div>
+// No list of names here: the page can be open on the internet.
+const loginPage = (error) => page(html`<div class="card narrow"><div class="brand">${LOGO} Task tracker</div>
 <h1>Welcome back</h1><p class="soft">Log in with your name and PIN.</p>${error ? html`<p class="bad" role="alert">${error}</p>` : ''}
 <form method="post" action="/login">
-<p><label for="name">Name</label><select id="name" name="name">${names.map((n) => html`<option>${n}</option>`)}</select></p>
+<p><label for="name">Name</label><input id="name" name="name" autocomplete="username" maxlength="60" required></p>
 <p><label for="pin">PIN</label><input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="off" required></p>
 <button style="width:100%">Log in</button></form></div>`);
 
@@ -209,11 +211,13 @@ const markForm = (person, week, old, title) => html`<form class="mark" method="p
 function createMarksServer({ team, marks, readTasks, photo = null, now = () => new Date() }) {
     const sessions = new Map(); // token -> { name, until }
     const failures = new Map(); // name -> { count, until }
+    let failuresAll = { count: 0, until: 0 };
+    const tidyName = (text) => String(text).trim().replace(/\s+/g, ' ').toLowerCase();
     const membersOf = (tl) => [...team].filter(([, p]) => p.tl === tl).map(([name]) => name);
     const view = (body, user, opts = {}) => page(body, user, { ...opts, tl: membersOf(user).length > 0 });
 
     function userOf(req) {
-        const token = /(?:^|;\s*)session=([0-9a-f]+)/.exec(req.headers.cookie || '')?.[1];
+        const token = /(?:^|;\s*)wb_session=([0-9a-f]+)/.exec(req.headers.cookie || '')?.[1];
         const session = sessions.get(token);
         if (!session || session.until < Date.now()) {
             sessions.delete(token);
@@ -222,14 +226,18 @@ function createMarksServer({ team, marks, readTasks, photo = null, now = () => n
         return { name: session.name, token };
     }
 
-    function logIn(name, pin) {
+    // The answer is the same for a wrong PIN and for a name that does not exist.
+    function logIn(typed, pin) {
+        for (const [key, f] of failures) if (f.until <= Date.now()) failures.delete(key);
+        if (failuresAll.until <= Date.now()) failuresAll = { count: 0, until: Date.now() + BLOCK_MS };
+        const name = [...team.keys()].find((n) => tidyName(n) === tidyName(typed)) || tidyName(typed);
         const failed = failures.get(name);
-        if (failed?.count >= MAX_TRIES && failed.until > Date.now()) {
+        if (failed?.count >= MAX_TRIES || failuresAll.count >= MAX_TRIES_ALL) {
             return { error: 'Too many wrong PINs. Try again after 15 minutes.' };
         }
         if (!marks.checkPin(name, pin)) {
-            const count = failed && failed.until > Date.now() ? failed.count + 1 : 1;
-            if (team.has(name)) failures.set(name, { count, until: Date.now() + BLOCK_MS });
+            failures.set(name, { count: (failed?.count || 0) + 1, until: Date.now() + BLOCK_MS });
+            failuresAll.count++;
             return { error: 'Wrong name or PIN.' };
         }
         failures.delete(name);
@@ -496,21 +504,22 @@ ${d.persons.map((p) => html`<tr><td>${p.person}</td><td class="n">${p.done}</td>
             res.end();
         };
         const { name: user, token } = userOf(req);
-        const names = [...team.keys()];
 
         if (req.method === 'POST') {
             // Another website must not be able to send our forms.
             const origin = req.headers.origin;
-            if (origin && origin !== `http://${req.headers.host}`) return send(403, page('Not allowed.'));
+            const ours = [`http://${req.headers.host}`, `https://${req.headers.host}`];
+            if (origin && !ours.includes(origin)) return send(403, page('Not allowed.'));
+            const secure = origin?.startsWith('https:') ? '; Secure' : '';
             const form = await readForm(req);
             if (url.pathname === '/login') {
                 const result = logIn(form.name || '', form.pin || '');
-                if (result.error) return send(401, loginPage(names, result.error));
-                return go('/dashboard', `session=${result.token}; HttpOnly; SameSite=Strict; Path=/`);
+                if (result.error) return send(401, loginPage(result.error));
+                return go('/dashboard', `wb_session=${result.token}; HttpOnly; SameSite=Strict; Path=/${secure}`);
             }
             if (url.pathname === '/logout') {
                 sessions.delete(token);
-                return go('/', 'session=; Max-Age=0; Path=/');
+                return go('/', `wb_session=; HttpOnly; SameSite=Strict; Max-Age=0; Path=/${secure}`);
             }
             if (!user) return go('/');
             if (url.pathname === '/mark') {
@@ -525,7 +534,7 @@ ${d.persons.map((p) => html`<tr><td>${p.person}</td><td class="n">${p.done}</td>
         if (req.method === 'GET') {
             const pages = ['/', '/history', '/pending', '/dashboard', '/tasks', '/task', '/machines', '/charts', '/photo'];
             if (!pages.includes(url.pathname)) return send(404, page('Page not found.'));
-            if (!user) return send(200, loginPage(names));
+            if (!user) return send(200, loginPage());
             if (url.pathname === '/') return send(200, homePage(user, url.searchParams.get('week')));
             if (url.pathname === '/dashboard') return send(200, dashboardPage(user));
             if (url.pathname === '/tasks') return send(200, tasksPage(user, url.searchParams));

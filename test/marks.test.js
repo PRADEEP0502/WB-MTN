@@ -97,7 +97,21 @@ test('the web page', async (t) => {
 
     const loginBody = await (await fetch(base)).text();
     assert.equal(loginBody.includes('open &#60;b') || loginBody.includes('finished before'), false);
+    assert.equal(loginBody.includes('BOSS'), false); // no names for strangers
     assert.match(await (await fetch(`${base}/tasks`)).text(), /Log in/);
+
+    // Through an https address: login works, and the cookie is only for https.
+    const host = new URL(base).host;
+    const https = await post('/login', { name: ' vt ', pin: pins.VT }, { origin: `https://${host}` });
+    assert.equal(https.status, 303);
+    assert.match(https.headers.get('set-cookie'), /^wb_session=[0-9a-f]{64}; HttpOnly; SameSite=Strict; Path=\/; Secure$/);
+    assert.equal((await post('/login', { name: 'VT', pin: pins.VT }, { origin: 'https://evil.test' })).status, 403);
+
+    // Known and unknown names get the same answers, and both are blocked.
+    for (const name of ['RK', 'nobody']) {
+        for (let i = 0; i < 5; i++) assert.match(await (await post('/login', { name, pin: 'x' })).text(), /Wrong name or PIN/);
+        assert.match(await (await post('/login', { name, pin: pins[name] || 'x' })).text(), /Too many wrong PINs/);
+    }
     const vt = await logIn('VT');
     const boss = await logIn('BOSS');
     const other = await logIn('OTHER');
