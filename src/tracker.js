@@ -61,7 +61,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         list: db.prepare('SELECT * FROM lists WHERE group_id = ? AND wa_msg_id = ?'),
         lastList: db.prepare(`SELECT * FROM lists WHERE group_id = ? AND person = ?
             AND sent_at BETWEEN ? AND ? ORDER BY sent_at DESC LIMIT 1`),
-        byTodoistId: db.prepare('SELECT id FROM tasks WHERE todoist_task_id = ?'),
+        byTodoistId: db.prepare('SELECT id, assignee, status, task_text, todoist_uid FROM tasks WHERE todoist_task_id = ?'),
+        setOwner: db.prepare('UPDATE tasks SET assignee = ?, todoist_uid = ? WHERE id = ?'),
         setImported: db.prepare('UPDATE tasks SET todoist_task_id = ?, area = ? WHERE group_id = ? AND wa_msg_id = ?'),
         // Any group: the photo in one group shows the tasks of all groups.
         byId: db.prepare('SELECT * FROM tasks WHERE id = ?'),
@@ -187,7 +188,20 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
     // Tasks made by hand in Todoist (in projectId) and assigned there to a team
     // member. They are saved like WhatsApp tasks, so the photo and the marks page
     // count them. personOf(uid) gives the team name, or null.
-    async function importTodoist({ projectId, groupId, personOf }) {
+    // A task of the bot that somebody gives to another person in Todoist moves to
+    // that person here too. New tasks all start with usual.uid in Todoist (see
+    // TODOIST_ASSIGNEE), so that one says nothing until the task was moved once.
+    function followOwner(task, uid, personOf, usual) {
+        if (task.status !== 'pending' || !uid || uid === task.todoist_uid) return;
+        const isUsual = uid === usual?.uid;
+        const person = personOf(uid) || (isUsual ? usual.person : null);
+        if (!person || (isUsual && !task.todoist_uid)) return;
+        sql.setOwner.run(person, uid, task.id);
+        if (person !== task.assignee) log(`[Todoist] ${taskNo(task.id)} moved from ${task.assignee} to ${person}: ${task.task_text}`);
+    }
+
+    // usual: { uid, person } of TODOIST_ASSIGNEE, or nothing.
+    async function importTodoist({ projectId, groupId, personOf, usual = null }) {
         let remote;
         try {
             remote = await todoist.listTasks(projectId);
@@ -197,8 +211,14 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         }
         const headers = new Map(areas().map((a) => [a.id, a.name]));
         for (const t of remote) {
+            if (t.checked || /^\*\s/.test(t.content)) continue;
+            const known = sql.byTodoistId.get(String(t.id));
+            if (known) {
+                followOwner(known, String(t.responsible_uid || ''), personOf, usual);
+                continue;
+            }
             const person = personOf(t.responsible_uid);
-            if (!person || t.checked || /^\*\s/.test(t.content) || sql.byTodoistId.get(String(t.id))) continue;
+            if (!person) continue;
             const added = new Date(t.added_at || Date.now());
             // "15.12.26,IR3,IR3 not working, IDD:" -> "IR3,IR3 not working"
             const text = String(t.content)

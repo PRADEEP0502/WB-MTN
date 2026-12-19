@@ -714,6 +714,18 @@ test('tasks assigned by hand in Todoist are imported; done there is counted', as
     const rows = db.prepare('SELECT * FROM tasks').all();
     assert.deepEqual(rows.map((t) => [t.assignee, t.task_text, t.due_date, t.assigned_by, t.todoist_task_id, t.status]),
         [['RK', 'IR3,IR3 machine is not working', '2026-12-16', 'Boss', 'X1', 'pending']]);
+
+    // Moved to another person in Todoist: also moved here. The usual owner of all
+    // new tasks (U-B) changes nothing, unless the task was moved before.
+    const owner = () => db.prepare('SELECT assignee FROM tasks').get().assignee;
+    const both = (uid) => ({ 'U-RK': 'RK', 'U-VT': 'VT' })[uid] || null;
+    const usual = { uid: 'U-B', person: 'BOSS' };
+    for (const [uid, expected] of [['U-B', 'RK'], ['U-OTHER', 'RK'], ['U-VT', 'VT'], ['U-B', 'BOSS'], [null, 'BOSS'], ['U-RK', 'RK']]) {
+        remote[0].responsible_uid = uid;
+        db.prepare("UPDATE tasks SET todoist_uid = NULL WHERE ? IN ('U-B', 'U-OTHER') AND assignee = 'RK'").run(uid);
+        await t2.importTodoist({ projectId: 'p', groupId: 'g', personOf: both, usual });
+        assert.equal(owner(), expected, String(uid));
+    }
     await t2.checkTodoist();
     const done = db.prepare('SELECT status, completed_by FROM tasks').get();
     assert.deepEqual([done.status, done.completed_by], ['completed', 'RK Todoist']);

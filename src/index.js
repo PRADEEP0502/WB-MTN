@@ -111,9 +111,13 @@ async function main() {
     if (defaultPerson) console.log(`Voice messages and work texts with no known name go to: ${defaultPerson}`);
     // Tasks assigned by hand in Todoist to a team member (see "todoist" in config.json).
     const personOfUid = (uid) => [...personUid].find(([, id]) => String(id) === String(uid))?.[0] || null;
+    const usual = assignee && {
+        uid: String(assignee.id),
+        person: people.find((p) => p.name.toLowerCase() === assignee.name.toLowerCase())?.name || null,
+    };
     const importTodoist = () =>
         personUid.size && areaProject
-            ? tracker.importTodoist({ projectId: areaProject, groupId: photo?.groupId || groupIds[0], personOf: personOfUid })
+            ? tracker.importTodoist({ projectId: areaProject, groupId: photo?.groupId || groupIds[0], personOf: personOfUid, usual })
             : null;
 
     // One job at a time, so a "done" reply never overtakes its task.

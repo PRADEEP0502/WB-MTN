@@ -65,7 +65,7 @@ Open a terminal in this folder.
    - Many people can use the same section. Each Todoist task gets the person's name as a label.
    - The name is what people type after `@`. Capital or small letters are both fine.
    - Add `spoken` for voice messages: the names people say, for example `"spoken": ["Venkat", "Venkat sir"]`.
-   - Add `todoist` with the person's Todoist login (Gmail) or Todoist name, for example `"todoist": "name@gmail.com"`. Tasks assigned to them by hand in Todoist are then added to the bot too. If `TODOIST_ASSIGNEE` is empty, new tasks are assigned to them in Todoist (their name and photo show on the task). They must be a member of the Todoist project.
+   - Add `todoist` with the person's Todoist login (Gmail) or Todoist name, for example `"todoist": "name@gmail.com"`. Tasks assigned to them by hand in Todoist are then added to the bot too, and a task of the bot that is given to them in Todoist moves to them. If `TODOIST_ASSIGNEE` is empty, new tasks are assigned to them in Todoist (their name and photo show on the task). They must be a member of the Todoist project.
    - Add `emp_code` (PMI employee code) if the person's tasks must go into `data/pmi-tasks.json`.
    - Add `phone` (with country code) if people pick the person from WhatsApp's `@` list. WhatsApp then sends a number, not the name.
 
