@@ -715,6 +715,18 @@ test('tasks assigned by hand in Todoist are imported; done there is counted', as
     assert.deepEqual(rows.map((t) => [t.assignee, t.task_text, t.due_date, t.assigned_by, t.todoist_task_id, t.status]),
         [['RK', 'IR3,IR3 machine is not working', '2026-12-16', 'Boss', 'X1', 'pending']]);
 
+    // The IDD written in Todoist is the target, then the due date there.
+    const due = () => db.prepare('SELECT due_date, task_text FROM tasks').get();
+    for (const [content, date, expected] of [
+        ['15.12.26,IR3,IR3 machine is not working, IDD:20.12.26', '2026-12-16', '2026-12-20'],
+        ['15.12.26,IR3,IR3 machine is not working, IDD:', '2026-12-22', '2026-12-22'],
+        ['15.12.26,IR3,IR3 machine is not working.21/12/26', undefined, '2026-12-21'],
+    ]) {
+        Object.assign(remote[0], { content, due: date && { date } });
+        await t2.importTodoist({ projectId: 'p', groupId: 'g', personOf });
+        assert.deepEqual({ ...due() }, { due_date: expected, task_text: 'IR3,IR3 machine is not working' });
+    }
+
     // Moved to another person in Todoist: also moved here. The usual owner of all
     // new tasks (U-B) changes nothing, unless the task was moved before.
     const owner = () => db.prepare('SELECT assignee FROM tasks').get().assignee;
@@ -729,4 +741,17 @@ test('tasks assigned by hand in Todoist are imported; done there is counted', as
     await t2.checkTodoist();
     const done = db.prepare('SELECT status, completed_by FROM tasks').get();
     assert.deepEqual([done.status, done.completed_by], ['completed', 'RK Todoist']);
+});
+
+test('the target date written in a Todoist task', () => {
+    const { readTarget } = require('../src/parse');
+    const read = (text, given = '2026-12-05T05:00:00Z') => readTarget(text, new Date(given));
+    assert.deepEqual(read('Flow meter on the machine.IDD 20.12.26'), { text: 'Flow meter on the machine', date: '2026-12-20' });
+    assert.deepEqual(read('(Sintex)idd.21.12.26'), { text: '(Sintex)', date: '2026-12-21' });
+    assert.deepEqual(read('bellow line.1912/26'), { text: 'bellow line', date: '2026-12-19' });
+    assert.equal(read('center belt.idd 10.01.26').date, '2027-01-10'); // the old year, in December
+    assert.equal(read('not working properly.idd 4.01.24').date, '2027-01-04');
+    assert.deepEqual(read('01, 18.12.26, 5T, crack and leakage., IDD:'), { text: '01, 18.12.26, 5T, crack and leakage', date: null });
+    assert.deepEqual(read('Replace belt 45.13.26').date, null);
+    assert.deepEqual(read('Change 2 filters on 5T'), { text: 'Change 2 filters on 5T', date: null });
 });

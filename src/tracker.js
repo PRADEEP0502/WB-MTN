@@ -10,6 +10,7 @@ const {
     toIsoDate,
     toShortDate,
     nextDay,
+    readTarget,
     extractDueDate,
     tidy,
     isWorkText,
@@ -61,7 +62,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         list: db.prepare('SELECT * FROM lists WHERE group_id = ? AND wa_msg_id = ?'),
         lastList: db.prepare(`SELECT * FROM lists WHERE group_id = ? AND person = ?
             AND sent_at BETWEEN ? AND ? ORDER BY sent_at DESC LIMIT 1`),
-        byTodoistId: db.prepare('SELECT id, assignee, status, task_text, todoist_uid FROM tasks WHERE todoist_task_id = ?'),
+        byTodoistId: db.prepare('SELECT id, assignee, status, task_text, due_date, todoist_uid, wa_msg_id FROM tasks WHERE todoist_task_id = ?'),
+        setTarget: db.prepare('UPDATE tasks SET due_date = ?, task_text = ? WHERE id = ?'),
         setOwner: db.prepare('UPDATE tasks SET assignee = ?, todoist_uid = ? WHERE id = ?'),
         setImported: db.prepare('UPDATE tasks SET todoist_task_id = ?, area = ? WHERE group_id = ? AND wa_msg_id = ?'),
         // Any group: the photo in one group shows the tasks of all groups.
@@ -200,6 +202,9 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         if (person !== task.assignee) log(`[Todoist] ${taskNo(task.id)} moved from ${task.assignee} to ${person}: ${task.task_text}`);
     }
 
+    // The target in Todoist: the IDD written in the task, else its due date there.
+    const targetOf = (idd, remote) => idd || (/^\d{4}-\d\d-\d\d/.test(remote.due?.date || '') ? remote.due.date.slice(0, 10) : null);
+
     // usual: { uid, person } of TODOIST_ASSIGNEE, or nothing.
     async function importTodoist({ projectId, groupId, personOf, usual = null }) {
         let remote;
@@ -212,20 +217,26 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         const headers = new Map(areas().map((a) => [a.id, a.name]));
         for (const t of remote) {
             if (t.checked || /^\*\s/.test(t.content)) continue;
+            const added = new Date(t.added_at || Date.now());
+            // "15.12.26,IR3,IR3 not working, IDD:20.12.26" -> "IR3,IR3 not working" and the date
+            const idd = readTarget(String(t.content), added);
+            const text = idd.text.replace(/^\s*(?:\d{2,6},\s*)?\d{1,2}[.,]\d{1,2}[.,]\d{2,4}[\s,:]+/, '') || t.content;
+            const target = targetOf(idd.date, t);
             const known = sql.byTodoistId.get(String(t.id));
             if (known) {
+                // The text of a WhatsApp task stays as it was written in the group.
+                const newText = known.wa_msg_id.startsWith('todoist:') ? text : known.task_text;
+                const newDue = target || known.due_date;
+                if (known.status === 'pending' && (newDue !== known.due_date || newText !== known.task_text)) {
+                    sql.setTarget.run(newDue, newText, known.id);
+                    if (newDue !== known.due_date) log(`[Todoist] ${taskNo(known.id)} target ${known.due_date} -> ${newDue}: ${newText}`);
+                }
                 followOwner(known, String(t.responsible_uid || ''), personOf, usual);
                 continue;
             }
             const person = personOf(t.responsible_uid);
             if (!person) continue;
-            const added = new Date(t.added_at || Date.now());
-            // "15.12.26,IR3,IR3 not working, IDD:" -> "IR3,IR3 not working"
-            const text = String(t.content)
-                .replace(/^\s*(?:\d{2,6},\s*)?\d{1,2}\.\d{1,2}\.\d{2,4}\s*,\s*/, '')
-                .replace(/,?\s*IDD:.*$/i, '')
-                .trim() || t.content;
-            const due = /^\d{4}-\d\d-\d\d/.test(t.due?.date || '') ? t.due.date.slice(0, 10) : nextDay(added);
+            const due = target || nextDay(added);
             const by = memberName(t.assigned_by_uid || t.added_by_uid) || 'Todoist';
             const place = `todoist:${t.id}`;
             sql.insert.run(place, groupId, person, text, added.toISOString(), due, by);

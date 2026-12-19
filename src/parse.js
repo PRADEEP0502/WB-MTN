@@ -202,7 +202,29 @@ function buildTitle(assignedAt, taskText, machine = '', id = null) {
     return [id === null ? '' : taskNo(id), toShortDate(toIsoDate(assignedAt)), machine, short, 'IDD:'].filter(Boolean).join(', ');
 }
 
+// The target date written by hand at the end of a Todoist task: "... IDD:20.12.26",
+// "...idd.21.12.26", "... damaged.21/12/26", also "1912/26". Returns { text, date }:
+// the text without it, and 'YYYY-MM-DD' or null. A target cannot be before the day
+// the task was given, so "10.01.26" on a task of December 2026 is 10 January 2027.
+function readTarget(content, givenAt) {
+    const found = /[\s.,]*(?:idd[\s.:]*)?(\d{1,2})\s*[./,-]?\s*(\d{1,2})\s*[./,-]\s*(\d{4}|\d{2})\.?\s*$/i.exec(content);
+    const text = (found ? content.slice(0, found.index) : content).replace(/[\s,.]*\bIDD\b[\s.:]*$/i, '').trim();
+    if (!found) return { text, date: null };
+    const [day, month, year] = found.slice(1).map(Number);
+    const given = toIsoDate(givenAt);
+    const make = (y) => {
+        const d = new Date(y, month - 1, day);
+        return d.getMonth() === month - 1 && d.getDate() === day ? toIsoDate(d) : null;
+    };
+    const written = make(year < 100 ? 2000 + year : year);
+    if (!written) return { text: content.trim(), date: null };
+    if (written >= given) return { text, date: written };
+    const next = make(givenAt.getFullYear());
+    return { text, date: next >= given ? next : make(givenAt.getFullYear() + 1) };
+}
+
 module.exports = {
+    readTarget,
     parseTask,
     extractDueDate,
     tidy,
