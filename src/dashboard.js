@@ -1,11 +1,10 @@
 'use strict';
 
-// Numbers for the team dashboard page, worked out from the bot's task table.
+// Numbers for the Home page, worked out from the bot's task table.
 
 const { toIsoDate, taskMs } = require('./parse');
 const { weekOf, addDays } = require('./marks');
 
-const DAY_MS = 86400000;
 const RECENT_DAYS = 30; // on-time rate and average time look at this many days
 
 // tasks: rows of the bot's task table. people: the names to show.
@@ -14,7 +13,6 @@ function buildDashboard(tasks, people, now) {
     const week = weekOf(now);
     const since = addDays(today, -RECENT_DAYS + 1);
     const doneOn = (t) => toIsoDate(new Date(t.completed_at));
-    const daysLate = (t) => Math.round((new Date(today) - new Date(t.due_date)) / DAY_MS);
 
     const live = tasks.filter((t) => t.status !== 'cancelled' && people.includes(t.assignee));
     const open = live.filter((t) => t.status === 'pending');
@@ -54,18 +52,12 @@ function buildDashboard(tasks, people, now) {
                 : null,
         },
         rows,
-        overdue: open
-            .filter((t) => t.due_date < today)
-            .sort(byDue)
-            .map((t) => ({ person: t.assignee, text: t.task_text, dueDate: t.due_date, daysLate: daysLate(t) })),
-        dueToday: open
-            .filter((t) => t.due_date === today)
-            .sort(byDue)
-            .map((t) => ({ person: t.assignee, text: t.task_text })),
+        // The task rows themselves.
+        overdue: open.filter((t) => t.due_date < today).sort(byDue),
+        dueToday: open.filter((t) => t.due_date === today).sort(byDue),
         doneToday: done
             .filter((t) => doneOn(t) === today)
-            .sort((a, b) => b.completed_at.localeCompare(a.completed_at))
-            .map((t) => ({ person: t.assignee, text: t.task_text, ms: taskMs(t), late: doneOn(t) > t.due_date })),
+            .sort((a, b) => b.completed_at.localeCompare(a.completed_at)),
     };
 }
 

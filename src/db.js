@@ -128,4 +128,4 @@ function openDb(file = DB_FILE) {
     };
 }
 
-module.exports = { openDb };
+module.exports = { openDb, removeStaleLock };

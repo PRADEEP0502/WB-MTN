@@ -1,4 +1,4 @@
-# WhatsApp Task Tracker
+# PMI - MTN: WhatsApp Task Tracker
 
 This bot reads task messages (text and voice) from your WhatsApp groups and adds them to Todoist.
 It sends only one thing: a photo of the pending work, to one group, at fixed times (see "Pending work photo").
@@ -228,15 +228,24 @@ Rules:
 - The TL sees both marks. The TM sees only their own mark.
 - Every change is kept in `data/marks.db`. Make a copy of this file sometimes.
 
-### Dashboard
+### The PMI - MTN app
 
-After logging in, press **Dashboard** (or open http://localhost:3000/dashboard). It shows:
+The page is made like a phone app. At the bottom are five buttons:
 
-- Open tasks, overdue tasks, tasks with a target today, and tasks done today and this week.
-- For each person: open, overdue, done this week, how many were done on time and the average time (last 30 days).
-- The lists of overdue tasks, tasks with a target today, and tasks done today with the time they took.
+- **Home:** open, overdue, target today and completed tasks, and one line for each person. It updates itself every minute.
+- **Tasks:** all tasks, with search and filters. Press a task to see everything about it.
+- **Machines:** the work on each machine.
+- **Reports:** charts for the last days and weeks, and the time taken by each person.
+- **More:** the pending photo, marks, the pending list for WhatsApp, and log out.
 
-A TL sees their team. A TM sees only their own tasks. The page updates itself every minute.
+A TL sees their team. A TM sees only their own tasks.
+
+To put it on the phone as an app, use the https address (see below):
+
+- **iPhone:** open the address in Safari, press Share, then **Add to Home Screen**.
+- **Android:** open the address in Chrome, press the three dots, then **Add to Home screen** or **Install app**.
+
+Then open PMI - MTN from the new icon and log in once. The login stays for 30 days. A new PIN (`npm run pin`) logs that person out on every phone. It is not in the App Store or the Play Store. The icons are in `assets/app`.
 
 To open the page from phones on the office Wi-Fi, put `MARKS_HOST=0.0.0.0` in `.env` and start it again. This address has no encryption (http), so use it only on a Wi-Fi that you trust.
 

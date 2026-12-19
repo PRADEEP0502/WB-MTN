@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const { Database } = require('node-sqlite3-wasm');
 const { toIsoDate, taskMs } = require('./parse');
+const { removeStaleLock } = require('./db');
 
 const ROOT = path.join(__dirname, '..');
 const MARKS_FILE = path.join(ROOT, 'data', 'marks.db');
@@ -31,6 +32,11 @@ CREATE TABLE IF NOT EXISTS marks (
     remark   TEXT NOT NULL,
     given_by TEXT NOT NULL,
     given_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    until      INTEGER NOT NULL
 );`;
 
 // team.json: { "VT": { "tl": "RAVI" }, "RAVI": {}, "MD": { "role": "MD" } }
@@ -109,11 +115,14 @@ function weekWork(tasks, person, week, now) {
     };
 }
 
+const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
 const hashPin = (pin, salt) => crypto.scryptSync(pin, salt, 32).toString('hex');
 
 function openMarks(team, file = MARKS_FILE) {
     if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (file !== ':memory:') removeStaleLock(file);
     const db = new Database(file);
+    db.exec('PRAGMA busy_timeout = 3000');
     db.exec(SCHEMA);
 
     // The newest mark of each kind, for each week. { week: { TM: row, TL: row } }
@@ -138,6 +147,8 @@ function openMarks(team, file = MARKS_FILE) {
                 salt,
                 hashPin(pin, salt),
             ]);
+            // A new PIN also logs this person out on every phone.
+            db.run('DELETE FROM sessions WHERE name = ?', [name]);
             return pin;
         },
 
@@ -148,6 +159,24 @@ function openMarks(team, file = MARKS_FILE) {
                 Buffer.from(hashPin(pin, user.salt), 'hex'),
                 Buffer.from(user.pin_hash, 'hex'),
             );
+        },
+
+        // Logins are kept in the file, so a restart does not log anybody out. Only
+        // a hash of the token is saved: the file alone does not give a login.
+        startSession(name, until) {
+            const token = crypto.randomBytes(32).toString('hex');
+            db.run('DELETE FROM sessions WHERE until < ?', [Date.now()]);
+            db.run('INSERT INTO sessions (token_hash, name, until) VALUES (?, ?, ?)', [hashToken(token), name, until]);
+            return token;
+        },
+
+        sessionName(token) {
+            const row = db.all('SELECT * FROM sessions WHERE token_hash = ?', [hashToken(token)])[0];
+            return row && row.until > Date.now() && team.has(row.name) ? row.name : null;
+        },
+
+        endSession(token) {
+            db.run('DELETE FROM sessions WHERE token_hash = ?', [hashToken(token)]);
         },
 
         // kind follows from who gives the mark: yourself (TM) or your team member (TL).

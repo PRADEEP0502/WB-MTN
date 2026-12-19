@@ -51,7 +51,7 @@ test('the dashboard numbers', () => {
     assert.deepEqual([vt.open, vt.overdue, vt.dueToday, vt.doneToday, vt.doneWeek, vt.onTimePct], [2, 1, 0, 0, 2, 67]);
     assert.equal(vt.avgMs, ((12 + 24 + 10) * 3600000) / 3);
     assert.deepEqual(d.rows[1], { person: 'BOSS', open: 0, overdue: 0, dueToday: 0, doneToday: 0, doneWeek: 0, onTimePct: null, avgMs: null });
-    assert.deepEqual(d.overdue, [{ person: 'VT', text: 'overdue', dueDate: '2026-12-15', daysLate: 1 }]);
+    assert.deepEqual(d.overdue.map((t) => t.task_text), ['overdue']);
     assert.deepEqual([d.totals.open, d.totals.overdue, d.totals.onTimePct], [2, 1, 67]);
     assert.deepEqual(buildDashboard(tasks, ['RK'], now).rows[0].open, 0);
 });
@@ -106,7 +106,7 @@ test('the web page', async (t) => {
     const host = new URL(base).host;
     const https = await post('/login', { name: ' vt ', pin: pins.VT }, { origin: `https://${host}` });
     assert.equal(https.status, 303);
-    assert.match(https.headers.get('set-cookie'), /^wb_session=[0-9a-f]{64}; HttpOnly; SameSite=Strict; Path=\/; Secure$/);
+    assert.match(https.headers.get('set-cookie'), /^wb_session=[0-9a-f]{64}; HttpOnly; SameSite=Lax; Max-Age=2592000; Path=\/; Secure$/);
     assert.equal((await post('/login', { name: 'VT', pin: pins.VT }, { origin: 'https://evil.test' })).status, 403);
 
     // Known and unknown names get the same answers, and both are blocked.
@@ -119,7 +119,7 @@ test('the web page', async (t) => {
     const other = await logIn('OTHER');
 
     assert.equal((await vt.mark({ person: 'VT', mark: 9, remark: '<script>x' })).status, 303);
-    const [, bossHome] = await boss.get('/');
+    const [, bossHome] = await boss.get('/marks');
     assert.match(bossHome, /9 \/ 10/);
     assert.match(bossHome, /&#60;script&#62;x/);
     assert.match(bossHome, /open &#60;b&#62;/);
@@ -133,19 +133,19 @@ test('the web page', async (t) => {
     // MD and Admin see everybody and both marks, but give no marks.
     for (const name of ['CHIEF', 'ADMIN']) {
         const top = await logIn(name);
-        const [, home] = await top.get('/');
+        const [, home] = await top.get('/marks');
         assert.match(home, /TL mark: <b>4 \/ 10/);
         assert.equal(home.includes('action="/mark"'), false);
         assert.equal(home.includes('My history'), false);
         assert.match((await top.get('/history?person=VT'))[1], /secret reason/);
-        assert.match((await top.get('/dashboard'))[1], /overdue/);
+        assert.match((await top.get('/'))[1], /href="\/task\?id=4"/);
         assert.equal((await top.get('/task?id=4'))[0], 200);
         assert.equal((await top.get('/pending'))[0], 200);
         assert.equal((await top.mark({ person: 'VT', mark: 1 })).status, 400);
     }
 
     // The TM and other TLs do not see the TL mark.
-    for (const path of ['/', '/history?person=VT']) {
+    for (const path of ['/', '/marks', '/history?person=VT']) {
         const [status, body] = await vt.get(path);
         assert.equal(status, 200);
         assert.equal(body.includes('secret reason') || body.includes('4 / 10'), false, path);
@@ -163,7 +163,8 @@ test('the web page', async (t) => {
     // All tasks, one task, machines, charts and the photo preview.
     const [, all] = await boss.get('/tasks?days=all');
     assert.match(all, /5 tasks/);
-    assert.match(all, /<a href="\/task\?id=4">overdue<\/a>/);
+    assert.match(all, /href="\/task\?id=4"/);
+    assert.match(all, /Overdue 1 day</);
     const [, found] = await boss.get('/tasks?q=OPEN&status=open');
     assert.match(found, /1 task</);
     assert.match(found, /open &#60;b&#62;/);
@@ -189,13 +190,36 @@ test('the web page', async (t) => {
     assert.match(photoPage, /open &lt;b&gt;/); // target is tomorrow: also in the photo
     assert.match(photoPage, />Tomorrow</);
 
-    // The TL sees the team on the dashboard. Others see only themselves.
-    const [dashStatus, dash] = await boss.get('/dashboard');
+    // The TL sees the team on Home. Others see only themselves.
+    const [dashStatus, dash] = await boss.get('/');
     assert.equal(dashStatus, 200);
-    assert.match(dash, /<td>VT<\/td>/);
+    assert.match(dash, /person=VT/);
     assert.match(dash, /Overdue: 1</);
     assert.match(dash, /http-equiv="refresh"/);
-    assert.equal((await other.get('/dashboard'))[1].includes('<td>VT</td>'), false);
+    assert.equal((await other.get('/'))[1].includes('VT'), false);
+    assert.match((await boss.get('/dashboard'))[1], /Overdue: 1</); // the old address still works
+    assert.match((await boss.get('/more'))[1], /Pending tasks/);
+
+    // The phone can read the icons and the manifest before logging in.
+    const manifest = await (await fetch(`${base}/manifest.webmanifest`)).json();
+    assert.deepEqual([manifest.name, manifest.display], ['PMI - MTN', 'standalone']);
+    for (const { src } of [...manifest.icons, { src: '/apple-touch-icon.png' }]) {
+        const icon = await fetch(base + src);
+        assert.deepEqual([icon.status, icon.headers.get('content-type')], [200, 'image/png'], src);
+    }
+
+    // A login is in the file, so it stays after a restart. Log out and a new PIN end it.
+    const again = createMarksServer({ team, marks, readTasks: () => tasks, now: () => now });
+    await new Promise((resolve) => again.listen(0, '127.0.0.1', resolve));
+    t.after(() => again.close());
+    const login = await post('/login', { name: 'BOSS', pin: pins.BOSS });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const home = async () => (await fetch(`http://127.0.0.1:${again.address().port}/`, { headers: { cookie } })).text();
+    assert.match(await home(), /Good afternoon/);
+    await post('/logout', {}, { cookie });
+    assert.match(await home(), /name="pin"/);
+    marks.newPin('OTHER');
+    assert.match((await other.get('/'))[1], /name="pin"/);
 
     // After 5 wrong PINs even the right PIN is refused for some time.
     for (let i = 0; i < 5; i++) assert.equal((await post('/login', { name: 'RK', pin: 'bad' })).status, 401);
