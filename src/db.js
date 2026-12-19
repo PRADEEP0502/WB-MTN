@@ -81,6 +81,10 @@ CREATE TABLE IF NOT EXISTS voice (
     done_at    TEXT,
     done_by    TEXT,
     PRIMARY KEY (group_id, wa_msg_id)
+);
+CREATE TABLE IF NOT EXISTS area_list (
+    id   INTEGER PRIMARY KEY CHECK (id = 1),
+    json TEXT NOT NULL
 );`;
 
 // The library locks with a "<file>.lock" folder, held only for a moment. If the
@@ -128,4 +132,10 @@ function openDb(file = DB_FILE) {
     };
 }
 
-module.exports = { openDb, removeStaleLock };
+// Machines with their Todoist section, saved by the bot for the app's Machines page.
+const saveAreas = (db, areas) =>
+    db.prepare('INSERT OR REPLACE INTO area_list (id, json) VALUES (1, ?)')
+        .run(JSON.stringify(areas.map(({ name, section }) => ({ name, section }))));
+const readAreas = (db) => JSON.parse(db.prepare('SELECT json FROM area_list WHERE id = 1').get()?.json || '[]');
+
+module.exports = { openDb, removeStaleLock, saveAreas, readAreas };

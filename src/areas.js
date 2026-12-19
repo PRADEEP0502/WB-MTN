@@ -9,7 +9,7 @@ function areaName(content) {
     return content
         .replace(/^\*\s*/, '')
         .replace(/\*\*/g, '')
-        .replace(/^\s*\d{1,2}\.\d{1,2}\.\d{2,4}\s*,\s*/, '')
+        .replace(/^\s*\d{1,2}\.\d{1,2}\.\d{2,4}[\s,]+/, '') // the comma is sometimes missing
         .replace(/\s+/g, ' ')
         .trim();
 }
@@ -67,4 +67,13 @@ function findArea(text, areas) {
 const shortAreaName = (name) =>
     name.replace(/\b(?:machine|mechine|machin|mechin|mc|m\/c)\b/gi, ' ').replace(/\s+/g, ' ').trim() || name;
 
-module.exports = { parseAreas, areaName, areaKey, areaByName, findArea, shortAreaName };
+// The name for the app: "6T mechine" -> "6T machine", "STENTER -1" -> "Stenter 1",
+// "DMS WORK" -> "DMS Work" (a word without vowels is a short form).
+function displayAreaName(name) {
+    const words = shortAreaName(areaName(name)).replace(/\s*-\s*/g, ' ').split(' ').filter(Boolean)
+        .map((w) => (w.length > 1 && /^[a-z]+$/i.test(w) && /[aeiou]/i.test(w) ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w.toUpperCase()));
+    const code = words.length === 1 && (words[0].length === 1 || /\d/.test(words[0]));
+    return code ? `${words[0]} machine` : words.join(' ');
+}
+
+module.exports = { parseAreas, areaName, areaKey, areaByName, findArea, shortAreaName, displayAreaName };

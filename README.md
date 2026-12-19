@@ -234,8 +234,8 @@ The page is made like a phone app. At the bottom are five buttons:
 
 - **Home:** open, overdue, target today and completed tasks, and one line for each person. It updates itself every minute.
 - **Tasks:** all tasks, with search and filters. Press a task to see everything about it.
-- **Machines:** the work on each machine.
-- **Reports:** charts for the last days and weeks, and the time taken by each person.
+- **Machines:** every machine under its category. The category is the Todoist section of the machine (SOFTFLOW, FINISHING, ...). To change it, move the machine's header task to another section.
+- **Reports:** 7 days, 4 weeks or 3 months: tasks completed, on time and late, for the team, each category and the machines with the most work.
 - **More:** the pending photo, marks, the pending list for WhatsApp, and log out.
 
 A TL sees their team. A TM sees only their own tasks.
@@ -245,7 +245,7 @@ To put it on the phone as an app, use the https address (see below):
 - **iPhone:** open the address in Safari, press Share, then **Add to Home Screen**.
 - **Android:** open the address in Chrome, press the three dots, then **Add to Home screen** or **Install app**.
 
-Then open PMI - MTN from the new icon and log in once. The login stays for 30 days. A new PIN (`npm run pin`) logs that person out on every phone. It is not in the App Store or the Play Store. The icons are in `assets/app`.
+Then open PMI - MTN from the new icon and log in once. The login stays for 30 days. A new PIN (`npm run pin`) logs that person out on every phone. It is not in the App Store or the Play Store. The icons are in `assets/app`. An iPhone shows the app in its own SF font. Other phones get Inter, a free font that looks nearly the same.
 
 To open the page from phones on the office Wi-Fi, put `MARKS_HOST=0.0.0.0` in `.env` and start it again. This address has no encryption (http), so use it only on a Wi-Fi that you trust.
 

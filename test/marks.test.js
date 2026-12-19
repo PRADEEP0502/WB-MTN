@@ -170,19 +170,21 @@ test('the web page', async (t) => {
     assert.match(found, /open &#60;b&#62;/);
     const [, late] = await boss.get('/tasks?status=overdue');
     assert.match(late, /1 task</);
-    assert.match(late, /6T mechine/);
+    assert.match(late, /6T machine/);
     const [status4, one] = await boss.get('/task?id=4');
     assert.equal(status4, 200);
-    assert.match(one, /6T mechine/);
+    assert.match(one, /6T machine/);
     assert.match(one, /pill overdue/);
     assert.equal((await other.get('/task?id=4'))[0], 404);
     assert.equal((await boss.get('/task?id=6'))[0], 404); // cancelled
     const [, machines] = await boss.get('/machines');
-    assert.match(machines, /6T mechine/);
+    assert.match(machines, /6T machine/);
     assert.match(machines, /No machine/);
     const [, charts] = await boss.get('/charts');
     assert.match(charts, /<svg class="chart"/);
     assert.match(charts, /16\.12: Given 1, Completed 0/);
+    assert.equal((await boss.get('/charts?days=91'))[0], 200);
+    assert.equal((await boss.get('/charts?days=constructor'))[0], 200);
     assert.equal(charts.includes('<script'), false);
     const [, photoPage] = await boss.get('/photo');
     assert.match(photoPage, /PENDING_PHOTO_GROUP is empty/);
@@ -229,21 +231,28 @@ test('the web page', async (t) => {
 test('machines, task search and chart numbers', () => {
     const insights = require('../src/insights');
     const { niceMax } = require('../src/charts');
-    const rows = insights.machineRows(tasks, ['VT'], now);
-    assert.deepEqual(rows.map((r) => [r.name, r.open, r.overdue]), [['6T mechine', 1, 1], ['No machine', 1, 0]]);
+    const areas = [{ name: 'STENTER -1', section: 'FINISHING' }, { name: '6T', section: 'SOFTFLOW' }];
+    const groups = insights.machineGroups(tasks, ['VT'], now, areas);
+    assert.deepEqual(groups.map((g) => [g.category, g.open, g.overdue, g.rows.map((r) => r.name)]),
+        [['FINISHING', 0, 0, ['Stenter 1']], ['SOFTFLOW', 1, 1, ['6T machine']], ['Other', 1, 0, ['No machine']]]);
+    assert.deepEqual(['24.07.26 6T machine', 'A mechine', 'SLIT OPEN-2', 'OIL BOILER', 'DMS WORK', 'MTN'].map(insights.machineName),
+        ['6T machine', 'A machine', 'Slit Open 2', 'Oil Boiler', 'DMS Work', 'MTN']);
     const f = (q) => insights.readFilters(new URLSearchParams(q), ['VT']);
     assert.deepEqual(f('status=bad&days=5&person=X'), { q: '', person: '', area: '', status: 'all', days: '30' });
     const find = (q) => insights.findTasks(tasks, ['VT'], f(q), now).rows.map((t) => t.task_text);
     assert.deepEqual(find('status=done&days=7'), ['on time', 'from last week, late']);
     assert.deepEqual(find('status=done&days=all').length, 3);
     assert.deepEqual(find('area=6T mechine'), ['overdue']);
+    assert.deepEqual(find('area=6T machine'), ['overdue']); // written in another way
     assert.deepEqual(find('area=No machine&status=open'), ['open <b>']);
-    const d = insights.chartData(tasks, ['VT', 'RK'], now);
-    assert.equal(d.days.length, 14);
-    assert.deepEqual(d.days.at(-3), { date: '2026-12-14', sunday: false, given: 2, done: 2 });
-    assert.equal(d.days.at(-4).sunday, true);
-    assert.deepEqual(d.weeks.at(-1), { week, onTime: 1, late: 1 });
-    assert.deepEqual(d.persons.map((p) => [p.person, p.done, p.onTimePct]), [['VT', 3, 67]]);
+    const d = insights.reportData(tasks, ['VT', 'RK'], now, '7', areas);
+    assert.equal(d.bars.length, 7);
+    assert.deepEqual(d.bars.at(-3), { from: '2026-12-14', sunday: false, given: 2, done: 2, onTime: 1, late: 1 });
+    assert.equal(d.bars.at(-4).sunday, true);
+    assert.deepEqual([d.given, d.done, d.onTimePct, d.doneBefore], [4, 2, 50, 1]);
+    const month = insights.reportData(tasks, ['VT', 'RK'], now, '28', areas);
+    assert.deepEqual([month.bars.length, month.done, month.bars.reduce((s, b) => s + b.done, 0)], [4, 3, 3]);
+    assert.deepEqual(month.persons.map((p) => [p.name, p.done, p.onTimePct]), [['VT', 3, 67]]);
     assert.deepEqual(niceMax(0), { top: 4, step: 1 });
     assert.deepEqual(niceMax(7), { top: 8, step: 2 });
     assert.deepEqual(niceMax(37), { top: 40, step: 10 });

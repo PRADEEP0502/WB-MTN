@@ -3,7 +3,7 @@
 const cron = require('node-cron');
 const { loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadGroupIds, loadPeople } = require('./config');
 const { parseAreas } = require('./areas');
-const { openDb } = require('./db');
+const { openDb, saveAreas } = require('./db');
 const { createExporter } = require('./pmi-export');
 const { createTodoist } = require('./todoist');
 const { createTracker } = require('./tracker');
@@ -33,6 +33,15 @@ async function main() {
     // Machines and places. Read again every hour, so new machines in Todoist are found.
     const areaProject = loadAreaProject();
     let areaList = [];
+    // The app's Machines page reads the list from the file.
+    function keepAreas(list) {
+        const file = openDb();
+        try {
+            saveAreas(file, list);
+        } finally {
+            file.close();
+        }
+    }
     async function loadAreas() {
         if (!areaProject) return;
         try {
@@ -41,6 +50,7 @@ async function main() {
                 todoist.listSections(),
             ]);
             areaList = parseAreas(tasks, sections.filter((s) => String(s.project_id) === areaProject));
+            if (areaList.length) keepAreas(areaList);
         } catch (error) {
             console.error('[Error] Could not read machines from Todoist:', error.message);
         }

@@ -4,7 +4,7 @@
 
 const os = require('os');
 const { loadGroupIds, loadPendingPhoto } = require('../src/config'); // also reads .env
-const { openDb } = require('../src/db');
+const { openDb, readAreas } = require('../src/db');
 const { loadTeam, openMarks } = require('../src/marks');
 const { createMarksServer } = require('../src/marks-web');
 
@@ -13,19 +13,20 @@ const PORT = Number(process.env.MARKS_PORT) || 3000;
 const HOST = (process.env.MARKS_HOST || '').trim() || '127.0.0.1';
 
 // Opens the bot's database only for a moment, so the bot is never blocked.
-function readTasks() {
+function read(what) {
     const db = openDb();
     try {
-        return db.prepare('SELECT * FROM tasks ORDER BY assigned_at').all();
+        return what(db);
     } finally {
         db.close();
     }
 }
+const readTasks = () => read((db) => db.prepare('SELECT * FROM tasks ORDER BY assigned_at').all());
 
 try {
     const team = loadTeam();
     const photo = process.env.WA_GROUP_IDS ? loadPendingPhoto(loadGroupIds()) : null;
-    const server = createMarksServer({ team, marks: openMarks(team), readTasks, photo });
+    const server = createMarksServer({ team, marks: openMarks(team), readTasks, readAreas: () => read(readAreas), photo });
     server.on('error', (error) => {
         const inUse = error.code === 'EADDRINUSE';
         console.error('Error:', inUse ? `Port ${PORT} is in use. Is the page already open?` : error.message);
