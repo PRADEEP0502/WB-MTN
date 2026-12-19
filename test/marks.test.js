@@ -263,8 +263,8 @@ test('credit goes to the team member who finished the task', () => {
     const { creditTasks, teamMember } = require('../src/credit');
     const { taskMs } = require('../src/parse');
     const people = ['PandiyaRajan', 'Adaikala Raj', 'Srinivasan', 'Meenakshi Sundaram', 'Gobinath'];
-    assert.deepEqual(['adaikalaraj. A', 'pandia rajan', 'Srinivasan Marimuthu', 'Pradeep', 'Raj', '919000000000', null].map((n) => teamMember(n, people)),
-        ['Adaikala Raj', 'PandiyaRajan', 'Srinivasan', null, null, null, null]);
+    assert.deepEqual(['adaikalaraj. A', 'pandia rajan', 'Srinivasan Marimuthu', 'Meenachi Sundaram', 'Pradeep', 'Raj', '919000000000', null].map((n) => teamMember(n, people)),
+        ['Adaikala Raj', 'PandiyaRajan', 'Srinivasan', 'Meenakshi Sundaram', null, null, null, null]);
     const row = { status: 'completed', assignee: 'Meenakshi Sundaram', assigned_at: at(14, 9), started_at: at(14, 15), completed_at: at(14, 17) };
     const who = (started_by, completed_by, status = 'completed') => creditTasks([{ ...row, started_by, completed_by, status }], people)[0];
     assert.equal(who('adaikalaraj. A', 'adaikalaraj. A').assignee, 'Adaikala Raj');

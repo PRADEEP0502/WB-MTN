@@ -3,15 +3,19 @@
 // Who gets the credit for a completed task: the maintenance team member who
 // finished it on WhatsApp (or in Todoist), not the person it was assigned to.
 
+const { loadSenderNames } = require('./config');
+
 const OTHER_PERSON = 'Other person'; // finished by somebody who is not in the team
 
-// "adaikalaraj. A" -> "adaikalaraja", "Pandiya Rajan" and "pandia rajan" -> "pandiarajan"
-const simple = (name) => String(name || '').toLowerCase().replace(/[^a-z]/g, '').replace(/iy/g, 'i').replace(/(.)\1+/g, '$1');
+// "adaikalaraj. A" -> "adaikalaraja", "Pandiya Rajan" and "pandia rajan" -> "pandiarajan",
+// "Meenakshi" and "Meenachi" -> "menachi"
+const simple = (name) => String(name || '').toLowerCase().replace(/[^a-z]/g, '').replace(/iy/g, 'i').replace(/ksh/g, 'ch').replace(/(.)\1+/g, '$1');
 
 // The team member with this WhatsApp or Todoist name, or null. People write more
 // or less of their name ("Srinivasan Marimuthu"), so one name may start with the
-// other. If two members fit, nobody is chosen.
-function teamMember(name, people) {
+// other. If two members fit, nobody is chosen. SENDER_NAMES (.env) comes first.
+function teamMember(written, people) {
+    const name = loadSenderNames()[String(written || '').trim().toLowerCase()] || written;
     if (people.includes(name)) return name;
     const wanted = simple(name);
     const found = people.filter((person) => {
