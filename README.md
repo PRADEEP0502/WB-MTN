@@ -259,7 +259,9 @@ Use a free port (443, 8443 or 10000), so other apps on the server keep their add
 
 ## Time taken
 
-The time from the task message to the "done" reply counts **office hours only: 8 am to 8 pm, Monday to Saturday**. Sunday does not count. A task given at 7 pm and done at 9 am the next day took 2 hours. Change the hours with `OFFICE_HOURS=08:00-20:00` in `.env`.
+A completed task counts for the maintenance team member (`team.json`) who finished it on WhatsApp or in Todoist, no matter who it was assigned to. If that person is not in the team, it counts for the team member who started it; else it is shown under "Other person". WhatsApp names are matched with the names in `team.json` ("adaikalaraj. A" is "Adaikala Raj"). If a name is too different, add it to `SENDER_NAMES` in `.env`.
+
+The time runs from the start (`01s`) to the finish (`01c`). Without a start, it runs from the task message. It counts **office hours only: 8 am to 8 pm, Monday to Saturday**. Sunday does not count. A task given at 7 pm and done at 9 am the next day took 2 hours. Change the hours with `OFFICE_HOURS=08:00-20:00` in `.env`.
 
 ## Machines and places
 

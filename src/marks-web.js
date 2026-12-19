@@ -12,6 +12,7 @@ const insights = require('./insights');
 const { barChart } = require('./charts');
 const { photoCard } = require('./pending-photo');
 const look = require('./app-look');
+const { creditTasks, teamMember, OTHER_PERSON } = require('./credit');
 
 const MAX_TRIES = 5; // wrong PINs for one name
 const MAX_TRIES_ALL = 50; // wrong PINs for all names together
@@ -127,10 +128,11 @@ const markForm = (person, week, old, title) => html`<form class="mark" method="p
 <label>Reason<input name="remark" maxlength="500" value="${old?.remark}" placeholder="Why this mark?"></label>
 <button>${old ? 'Change the mark' : 'Save the mark'}</button></form>`;
 
-// readTasks() gives all rows of the bot's task table, readAreas() the machines with
+// readTasks() gives all rows of the bot's task table (a completed task then counts
+// for the person who finished it, see credit.js), readAreas() the machines with
 // their category.
 // photo: { groupId, groupIds, times } of the pending work photo, or null.
-function createMarksServer({ team, marks, readTasks, readAreas = () => [], photo = null, now = () => new Date() }) {
+function createMarksServer({ team, marks, readTasks: readRows, readAreas = () => [], photo = null, now = () => new Date() }) {
     const files = look.publicFiles();
     const failures = new Map(); // name -> { count, until }
     let failuresAll = { count: 0, until: 0 };
@@ -143,7 +145,12 @@ function createMarksServer({ team, marks, readTasks, readAreas = () => [], photo
     // their own, a team member only their own.
     const seesAll = (user) => Boolean(team.get(user)?.role);
     const workers = () => [...team].filter(([, p]) => !p.role).map(([name]) => name);
-    const peopleOf = (user) => (seesAll(user) ? workers() : [...membersOf(user), user]);
+    const readTasks = () => creditTasks(readRows(), workers());
+    // Tasks finished by somebody outside the team are shown to those who see every worker.
+    const peopleOf = (user) => {
+        const people = seesAll(user) ? workers() : [...membersOf(user), user];
+        return workers().every((person) => people.includes(person)) ? [...people, OTHER_PERSON] : people;
+    };
 
     function userOf(req) {
         const token = /(?:^|;\s*)wb_session=([0-9a-f]+)/.exec(req.headers.cookie || '')?.[1];
@@ -207,7 +214,7 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
             : state === 'overdue' ? `Overdue ${days(insights.daysBetween(t.due_date, today))}`
             : t.due_date === today ? 'Today'
             : t.due_date === addDays(today, 1) ? 'Tomorrow' : null;
-        const last = done ? `Took ${time(taskMs(t))}` : t.started_at ? 'Started' : `Target ${toShortDate(t.due_date)}`;
+        const last = done ? `Took ${time(taskMs(t))}` : t.started_at ? `Started by ${initials(teamMember(t.started_by, workers()) || t.started_by || '-')}` : `Target ${toShortDate(t.due_date)}`;
         return html`<a class="task" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t.id)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span>${pill(state, label)}</span>
 <span class="t2">${t.task_text}</span><span class="t3"><span class="who">${avatar(t.assignee, 'mini')}${t.assignee}</span><span>${last}</span></span></a>`;
     }
@@ -227,7 +234,7 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
         const tile = (href, value, name, kind = '') => html`<a class="tile ${kind}" href="${href}"><b>${value}</b>${name}</a>`;
         const section = (id, name, list, all) => (list.length === 0 ? '' : html`<section id="${id}"><div class="title"><h2>${name}: ${list.length}</h2>${list.length > SHORT_LIST ? html`<a href="${all}">See all</a>` : ''}</div>
 <div class="tasks">${list.slice(0, SHORT_LIST).map(taskCard)}</div></section>`);
-        const teamRows = d.rows.filter((r) => r.person !== user || r.open + r.doneWeek > 0);
+        const teamRows = d.rows.filter((r) => ![user, OTHER_PERSON].includes(r.person) || r.open + r.doneWeek > 0);
 
         return view(html`<div class="head"><p class="soft" style="margin:0 0 2px">Good ${part}</p><h1>${user}</h1></div>
 <a class="hero" href="${openLink}"><span class="hero-in"><span>Open tasks<b>${t.open}</b></span>${t.onTimePct === null ? '' : ring(t.onTimePct, 'On time')}</span><small>${under}${icon('go')}</small></a>
@@ -379,7 +386,8 @@ ${rows.length === 0 ? html`<div class="card none">No task matches.</div>` : html
         const row = (name, value) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
         return view(html`<div class="head"><h1>Task ${taskNo(t.id)}</h1></div>
 <section class="card">${pill(state)}<p class="task-text">${t.task_text}</p></section><dl class="info">
-${row('Person', html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`)}
+${row('Assigned to', done ? t.given_to : html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`)}
+${done ? row('Credit', html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`) : ''}
 ${row('Machine', t.area ? html`<a href="${tasksLink({ area: insights.machineName(t.area), days: 'all' })}">${insights.machineName(t.area)}</a>` : '-')}
 ${row('Given by', t.assigned_by || '-')}
 ${row('Given on', when(t.assigned_at))}
@@ -449,7 +457,7 @@ ${d.bars.map((x) => html`<tr><td>${toShortDate(x.from)}</td><td class="n">${x.gi
 ${d.done === 0 ? html`<div class="card none" style="margin-top:14px">Nothing completed in this time.</div>` : html`<div class="title"><h2>Team</h2></div>${lines(d.persons, true, (person) => tasksLink({ ...shared, person }))}
 ${categories.length > 1 ? html`<div class="title"><h2>Category</h2></div>${lines(categories, false, () => '/machines')}` : ''}
 <div class="title"><h2>Most work on</h2><a href="/machines">All machines</a></div>${lines(d.machines.slice(0, SHORT_LIST), false, (area) => tasksLink({ ...shared, area }))}`}
-<p class="soft small foot">${toShortDate(d.since)} to ${toShortDate(d.today)}. Number and bar: tasks completed, green on time, orange late. Times count office hours only.</p>`, user, { active: 'reports', title: 'Reports' });
+<p class="soft small foot">${toShortDate(d.since)} to ${toShortDate(d.today)}. Number and bar: tasks completed, green on time, orange late. A task counts for the team member who finished it. Time: from start (S) to finish (C), office hours only.</p>`, user, { active: 'reports', title: 'Reports' });
     }
 
     // When the next pending photo goes: the next time in the list, Monday to Saturday.

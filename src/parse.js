@@ -189,7 +189,8 @@ function officeMs(from, to, hours = officeHours()) {
 }
 
 // How long a completed task took, in office time.
-const taskMs = (task) => officeMs(task.assigned_at, task.completed_at);
+// From the start ("01s") to the end. Without a start, from when the task was given.
+const taskMs = (task) => officeMs(task.started_at || task.assigned_at, task.completed_at);
 
 // "<assign date>, <task text>, <target date>". Todoist allows 500 characters.
 // The task ID people see: 01, 02, ... 99, 100 (the database id, at least two digits).

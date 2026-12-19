@@ -1,0 +1,33 @@
+'use strict';
+
+// Who gets the credit for a completed task: the maintenance team member who
+// finished it on WhatsApp (or in Todoist), not the person it was assigned to.
+
+const OTHER_PERSON = 'Other person'; // finished by somebody who is not in the team
+
+// "adaikalaraj. A" -> "adaikalaraja", "Pandiya Rajan" and "pandia rajan" -> "pandiarajan"
+const simple = (name) => String(name || '').toLowerCase().replace(/[^a-z]/g, '').replace(/iy/g, 'i').replace(/(.)\1+/g, '$1');
+
+// The team member with this WhatsApp or Todoist name, or null. People write more
+// or less of their name ("Srinivasan Marimuthu"), so one name may start with the
+// other. If two members fit, nobody is chosen.
+function teamMember(name, people) {
+    if (people.includes(name)) return name;
+    const wanted = simple(name);
+    const found = people.filter((person) => {
+        const own = simple(person);
+        return Math.min(own.length, wanted.length) >= 6 && (own.startsWith(wanted) || wanted.startsWith(own));
+    });
+    return found.length === 1 ? found[0] : null;
+}
+
+// Completed tasks with the credited person as assignee. given_to keeps the person
+// the task was assigned to. Open tasks stay with that person.
+const creditTasks = (tasks, people) =>
+    tasks.map((t) => {
+        if (t.status !== 'completed' || !t.completed_by) return { ...t, given_to: t.assignee };
+        const person = teamMember(t.completed_by, people) || teamMember(t.started_by, people) || OTHER_PERSON;
+        return { ...t, given_to: t.assignee, assignee: person };
+    });
+
+module.exports = { creditTasks, teamMember, OTHER_PERSON };

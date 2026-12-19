@@ -258,3 +258,20 @@ test('machines, task search and chart numbers', () => {
     assert.deepEqual(niceMax(7), { top: 8, step: 2 });
     assert.deepEqual(niceMax(37), { top: 40, step: 10 });
 });
+
+test('credit goes to the team member who finished the task', () => {
+    const { creditTasks, teamMember } = require('../src/credit');
+    const { taskMs } = require('../src/parse');
+    const people = ['PandiyaRajan', 'Adaikala Raj', 'Srinivasan', 'Meenakshi Sundaram', 'Gobinath'];
+    assert.deepEqual(['adaikalaraj. A', 'pandia rajan', 'Srinivasan Marimuthu', 'Pradeep', 'Raj', '919000000000', null].map((n) => teamMember(n, people)),
+        ['Adaikala Raj', 'PandiyaRajan', 'Srinivasan', null, null, null, null]);
+    const row = { status: 'completed', assignee: 'Meenakshi Sundaram', assigned_at: at(14, 9), started_at: at(14, 15), completed_at: at(14, 17) };
+    const who = (started_by, completed_by, status = 'completed') => creditTasks([{ ...row, started_by, completed_by, status }], people)[0];
+    assert.equal(who('adaikalaraj. A', 'adaikalaraj. A').assignee, 'Adaikala Raj');
+    assert.equal(who('adaikalaraj. A', 'pandia rajan').assignee, 'PandiyaRajan');
+    assert.equal(who('adaikalaraj. A', 'Boss').assignee, 'Adaikala Raj');
+    assert.equal(who('Boss', 'Boss').assignee, 'Other person');
+    assert.equal(who('adaikalaraj. A', null, 'pending').assignee, 'Meenakshi Sundaram');
+    assert.equal(who('adaikalaraj. A', 'adaikalaraj. A').given_to, 'Meenakshi Sundaram');
+    assert.equal(taskMs(row), 2 * 3600000); // from the start, not from 9 am
+});
