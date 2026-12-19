@@ -85,6 +85,7 @@ th { color: var(--soft); font-weight: 500; font-size: .82rem; }
 th, td { text-align: left; padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 tr:last-child td { border-bottom: 0; }
 table.tight th, table.tight td { white-space: nowrap; }
+td.line { white-space: nowrap; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--line); min-width: 90px; margin-top: 8px; }
 .bar span { display: block; height: 100%; } .bar .ok { background: var(--main); } .bar .late { background: var(--bad); }
@@ -120,21 +121,55 @@ td a:hover { color: #fff; border-bottom-color: var(--main); }
 ${CHART_STYLE}
 ${PHOTO_STYLE}
 
-/* Phones: the sidebar becomes a bar at the top. */
+.short { display: none; }
+
+/* Phones: the menu is a bar at the bottom, and a table row becomes a small card
+   (table.stack: data-l is the name of the value). */
 @media (max-width: 760px) {
-  .app { grid-template-columns: minmax(0, 1fr); align-content: start; background: var(--bg); }
-  .side { position: static; height: auto; padding: 12px 16px; border-right: 0; border-bottom: 1px solid var(--line); gap: 8px; }
-  .brand { padding: 0; } .group { display: none; }
-  .menu { flex-direction: row; overflow-x: auto; gap: 6px; }
-  .menu a { white-space: nowrap; padding: 7px 12px; border: 1px solid var(--line); }
-  .me { margin-top: 0; padding: 8px 10px; }
-  .top { padding: 10px 16px; } .content { padding: 18px 16px; }
-  .tiles { grid-template-columns: repeat(2, 1fr); gap: 10px; } .tile b { font-size: 1.6rem; }
-  .card { padding: 16px; }
-  form.filters { grid-template-columns: 1fr 1fr; } form.filters .grow, form.filters button { grid-column: 1 / -1; }
-  dl.info { grid-template-columns: 1fr; gap: 2px; } dl.info dd { margin-bottom: 10px; }
-  .photo-wrap #card { zoom: .44; }
+  .app { grid-template-columns: minmax(0, 1fr); align-content: start; background: var(--bg); padding-bottom: calc(74px + env(safe-area-inset-bottom)); }
+  .side { position: static; height: auto; flex-direction: row; align-items: center; justify-content: space-between; padding: 10px 16px;
+    border-right: 0; border-bottom: 1px solid var(--line); gap: 12px; }
+  .brand { padding: 0; font-size: 1rem; white-space: nowrap; } .narrow .brand { padding-bottom: 18px; font-size: 1.15rem; }
+  .group, .top, .avatar { display: none; }
+  .long { display: none; } .short { display: inline; }
+  .menu { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; flex-direction: row; gap: 0; background: var(--side);
+    border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
+  .menu li { flex: 1 1 0; min-width: 0; }
+  .menu a { flex-direction: column; justify-content: center; gap: 4px; min-height: 50px; padding: 4px 0; font-size: 10.5px; line-height: 1.2; white-space: nowrap; }
+  .menu svg { width: 21px; height: 21px; }
+  .me { margin: 0; padding: 0; border: 0; background: none; min-width: 0; gap: 12px; }
+  .me div { text-align: right; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .me button { flex: none; } .me button { min-height: 40px; padding: 6px 12px; }
+  .content { padding: 18px 14px; } h1 { font-size: 1.4rem; } .head { margin-bottom: 16px; }
+  .tiles { grid-template-columns: repeat(2, 1fr); gap: 10px; } .tile { padding: 12px 14px; } .tile b { font-size: 1.6rem; }
+  .card { padding: 16px 14px; margin-bottom: 14px; } .narrow { margin: 8vh 14px 0; padding: 24px 20px; }
+  body > main.content { padding: 0; }
+  .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; } .facts li { padding: 8px 10px; font-size: .78rem; line-height: 1.35; } .facts b { font-size: 1.1rem; }
+  /* 16px: a smaller size makes an iPhone zoom in when a field is pressed. */
+  input, select, textarea { font-size: 16px; }
+  form.filters { grid-template-columns: 1fr 1fr; } form.filters > * { min-width: 0; } form.filters .grow, form.filters button { grid-column: 1 / -1; }
+  form.mark label { flex: 1 1 100%; } form.mark button { flex: 1 1 100%; }
+  dl.info { grid-template-columns: 7.5rem minmax(0, 1fr); gap: 12px; }
+  nav[aria-label="Week"] a { padding: 9px 18px; }
+
+  .wide { display: none; }
+  table.tight th { white-space: normal; vertical-align: bottom; } table.tight td { white-space: normal; } table.tight td:first-child { min-width: 84px; }
+  table.tight { font-size: .86rem; } table.tight th { font-size: .74rem; } table.tight th, table.tight td { padding: 11px 7px 11px 0; } table.tight tr > :last-child { padding-right: 0; }
+  td a { display: inline-block; padding: 2px 0; }
+
+  table.stack, table.stack tbody { display: block; } table.stack tr.names { display: none; }
+  table.stack tr { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  table.stack.three tr { grid-template-columns: 1.5fr 1fr 1fr; }
+  table.stack tr:last-child { border-bottom: 0; padding-bottom: 2px; } table.stack tr.names + tr { padding-top: 4px; }
+  table.stack td { padding: 0; border: 0; order: 2; min-width: 0; font-size: .88rem; overflow-wrap: anywhere; }
+  table.stack td[data-l]::before { content: attr(data-l); display: block; color: var(--soft); font-size: .76rem; }
+  table.stack td.main { grid-column: 1 / -1; order: 1; font-size: .95rem; line-height: 1.45; } table.stack td.main a { display: inline; }
+  table.stack td.id { order: 0; } table.stack td.state { order: 0; justify-self: end; }
+  table.stack td.none { display: none; } table.stack td.line { white-space: normal; }
+  svg.chart .axis { font-size: 17px; }
+  .photo-wrap #card { zoom: .43; }
 }
+@media (max-width: 385px) { .photo-wrap #card { zoom: .39; } .menu a { font-size: 10px; } }
+@media (max-width: 350px) { .photo-wrap #card { zoom: .33; } .menu a { font-size: 9px; } }
 `);
 
 const ICONS = {
@@ -154,14 +189,15 @@ const LOGO = new Html('<span class="logo"><svg viewBox="0 0 24 24" width="17" he
 // role: MD or Admin, who see everybody.
 const page = (body, user, opts = {}) => {
     const links = [
-        ['dashboard', '/dashboard', 'Dashboard'],
-        ['tasks', '/tasks', 'All tasks'],
-        ['machines', '/machines', 'Machines'],
-        ['charts', '/charts', 'Charts'],
-        ['photo', '/photo', 'Pending photo'],
-        ['marks', '/', 'Marks'],
-        ...(opts.tl || opts.role ? [['pending', '/pending', 'Pending tasks']] : []),
-        ...(user && !opts.role ? [['history', `/history?person=${encodeURIComponent(user)}`, 'My history']] : []),
+        // key, address, name, short name for the bar on a phone
+        ['dashboard', '/dashboard', 'Dashboard', 'Home'],
+        ['tasks', '/tasks', 'All tasks', 'Tasks'],
+        ['machines', '/machines', 'Machines', 'Machines'],
+        ['charts', '/charts', 'Charts', 'Charts'],
+        ['photo', '/photo', 'Pending photo', 'Photo'],
+        ['marks', '/', 'Marks', 'Marks'],
+        ...(opts.tl || opts.role ? [['pending', '/pending', 'Pending tasks', 'Pending']] : []),
+        ...(user && !opts.role ? [['history', `/history?person=${encodeURIComponent(user)}`, 'My history', 'History']] : []),
     ];
     const head = html`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${opts.title ? `${opts.title} · Task tracker` : 'Task tracker'}</title>
@@ -170,8 +206,8 @@ ${opts.refresh ? html`<meta http-equiv="refresh" content="${opts.refresh}">` : '
     if (!user) return html`${head}<main class="content">${body}</main></body></html>`;
     return html`${head}<div class="app"><aside class="side"><div class="brand">${LOGO} Task tracker</div>
 <div class="group">Overview</div>
-<ul class="menu">${links.map(([key, href, name]) => html`<li><a href="${href}" ${key === opts.active ? new Html('aria-current="page"') : ''}>${icon(key)}${name}</a></li>`)}</ul>
-<form class="me" method="post" action="/logout"><span class="avatar">${user.slice(0, 1)}</span><div>${user}<small>${opts.role || (opts.tl ? 'Team leader' : 'Team member')}</small></div><button>Log out</button></form>
+<ul class="menu">${links.map(([key, href, name, short]) => html`<li><a href="${href}" ${key === opts.active ? new Html('aria-current="page"') : ''}>${icon(key)}<span class="long">${name}</span><span class="short">${short}</span></a></li>`)}</ul>
+<form class="me" method="post" action="/logout"><span class="avatar">${user.slice(0, 1)}</span><div>${user}<small>${opts.role ? 'Sees all' : opts.tl ? 'Team leader' : 'Team member'}</small></div><button>Log out</button></form>
 </aside><div><div class="top">Overview / <b>${opts.title || 'Task tracker'}</b></div><main class="content">${body}</main></div></div></body></html>`;
 };
 
@@ -189,11 +225,11 @@ const workView = (work) => html`<ul class="facts">
 <li><b>${work.given}</b>New tasks</li><li><b>${work.done}</b>Completed</li><li><b>${work.onTime}</b>Completed on time</li>
 <li><b>${work.open}</b>Still open</li><li><b>${work.overdue}</b>Overdue</li>
 <li><b>${work.avgMs === null ? '-' : formatDuration(work.avgMs)}</b>Average time (office hours)</li></ul>
-${work.list.length === 0 ? html`<p class="soft">No tasks in this week.</p>` : html`<div class="scroll"><table>
-<tr><th>Task</th><th>Target</th><th>Result</th><th>Time taken</th></tr>${work.list.map((t) => html`<tr>
-<td>${t.text}</td><td>${toShortDate(t.dueDate)}</td>
-<td class="${t.late ? 'bad' : ''}">${t.done ? (t.late ? 'Completed late' : 'Completed') : t.late ? 'Overdue' : 'Open'}</td>
-<td>${t.done ? formatDuration(t.ms) : '-'}</td></tr>`)}</table></div>`}`;
+${work.list.length === 0 ? html`<p class="soft">No tasks in this week.</p>` : html`<div class="scroll"><table class="stack">
+<tr class="names"><th>Task</th><th>Target</th><th>Result</th><th>Time taken</th></tr>${work.list.map((t) => html`<tr>
+<td class="main">${t.text}</td><td data-l="Target">${toShortDate(t.dueDate)}</td>
+<td data-l="Result" class="${t.late ? 'bad' : ''}">${t.done ? (t.late ? 'Completed late' : 'Completed') : t.late ? 'Overdue' : 'Open'}</td>
+<td data-l="Time taken" class="${t.done ? '' : 'none'}">${t.done ? formatDuration(t.ms) : '-'}</td></tr>`)}</table></div>`}`;
 
 const markText = (row) =>
     row ? html`<b>${row.mark} / ${MAX_MARK}</b>${row.remark ? html` <span class="soft">${row.remark}</span>` : ''}` : 'Not given yet';
@@ -289,19 +325,19 @@ ${!tl && members.length === 0 ? html`<p>You have no TL and no team members in te
             return new Html(`<div class="bar" title="${r.overdue} overdue of ${r.open} open"><span class="late" style="width:${late}%"></span><span class="ok" style="width:${r.open ? 100 - late : 0}%"></span></div>`);
         };
         const taskList = (title, list, cols) => html`<section class="card"><h2>${title}: ${list.length}</h2>
-${list.length === 0 ? html`<p class="soft">None.</p>` : html`<div class="scroll"><table>
-<tr><th>Person</th><th>Task</th>${cols.map(([name]) => html`<th>${name}</th>`)}</tr>
-${list.map((x) => html`<tr><td>${x.person}</td><td>${x.text}</td>${cols.map(([, value]) => html`<td>${value(x)}</td>`)}</tr>`)}
+${list.length === 0 ? html`<p class="soft">None.</p>` : html`<div class="scroll"><table class="stack three">
+<tr class="names"><th>Person</th><th>Task</th>${cols.map(([name]) => html`<th>${name}</th>`)}</tr>
+${list.map((x) => html`<tr><td data-l="Person">${x.person}</td><td class="main">${x.text}</td>${cols.map(([name, value]) => html`<td data-l="${name}">${value(x)}</td>`)}</tr>`)}
 </table></div>`}</section>`;
 
         return view(html`<div class="head"><div><h1>Dashboard</h1><p class="soft">${toShortDate(d.today)} · updates every minute</p></div></div>
 <div class="tiles">${tile(t.open, 'Open tasks')}${tile(t.overdue, 'Overdue', t.overdue > 0)}${tile(t.dueToday, 'Target today')}
 ${tile(t.doneToday, 'Completed today')}${tile(t.doneWeek, 'Completed this week')}${tile(pct(t.onTimePct), `On time (${RECENT_DAYS} days)`)}</div>
 <section class="card"><h2>Each person</h2><div class="scroll"><table class="tight">
-<tr><th>Person</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Today</th><th></th><th class="n">Completed this week</th><th class="n">On time</th><th>Average time</th></tr>
-${shown.map((r) => html`<tr><td>${r.person}</td><td class="n">${r.open}</td><td class="n ${r.overdue ? 'bad' : ''}">${r.overdue}</td><td class="n">${r.dueToday}</td><td>${bar(r)}</td>
-<td class="n">${r.doneWeek}</td><td class="n">${pct(r.onTimePct)}</td><td>${r.avgMs === null ? '-' : formatDuration(r.avgMs)}</td></tr>`)}
-</table></div><p class="soft">Red part of the bar: overdue. On time and average time: tasks completed in the last ${RECENT_DAYS} days. Times count office hours only (8 am to 8 pm, not Sunday).</p></section>
+<tr><th>Person</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Today</th><th class="wide"></th><th class="n">Completed<span class="wide"> this week</span></th><th class="n wide">On time</th><th class="wide">Average time</th></tr>
+${shown.map((r) => html`<tr><td>${r.person}</td><td class="n">${r.open}</td><td class="n ${r.overdue ? 'bad' : ''}">${r.overdue}</td><td class="n">${r.dueToday}</td><td class="wide">${bar(r)}</td>
+<td class="n">${r.doneWeek}</td><td class="n wide">${pct(r.onTimePct)}</td><td class="wide">${r.avgMs === null ? '-' : formatDuration(r.avgMs)}</td></tr>`)}
+</table></div><p class="soft wide">Red part of the bar: overdue. On time and average time: tasks completed in the last ${RECENT_DAYS} days. Times count office hours only (8 am to 8 pm, not Sunday).</p><p class="soft short">On time and average time of each person: see <a href="/charts">Charts</a>. Completed: this week.</p></section>
 ${taskList('Overdue', d.overdue, [['Target', (x) => toShortDate(x.dueDate)], ['Overdue by', (x) => `${x.daysLate} day${x.daysLate === 1 ? '' : 's'}`]])}
 ${taskList('Target today', d.dueToday, [])}
 ${taskList('Completed today', d.doneToday, [['Time taken', (x) => formatDuration(x.ms)], ['Result', (x) => (x.late ? 'Late' : 'On time')]])}`, user, { active: 'dashboard', title: 'Dashboard', refresh: 60 });
@@ -340,11 +376,11 @@ ${taskList('Completed today', d.doneToday, [['Time taken', (x) => formatDuration
         };
         const shown = Object.keys(weeks).filter((w) => kinds.some((k) => weeks[w][k])).sort().reverse();
         return view(html`<div class="head"><h1>${person}: all weeks</h1></div><section class="card">
-${shown.length === 0 ? html`<p class="soft">No marks yet.</p>` : html`<div class="scroll"><table>
-<tr><th>Week</th><th>Completed</th><th>On time</th><th>Overdue</th>${kinds.map((k) => html`<th>${k} mark</th>`)}</tr>
+${shown.length === 0 ? html`<p class="soft">No marks yet.</p>` : html`<div class="scroll"><table class="stack">
+<tr class="names"><th>Week</th><th>Completed</th><th>On time</th><th>Overdue</th>${kinds.map((k) => html`<th>${k} mark</th>`)}</tr>
 ${shown.map((w) => {
     const work = weekWork(tasks, person, w, now());
-    return html`<tr><td>${weekName(w)}</td><td>${work.done}</td><td>${work.onTime}</td><td>${work.overdue}</td>${kinds.map((k) => html`<td>${markText(weeks[w][k])}</td>`)}</tr>`;
+    return html`<tr><td class="main">${weekName(w)}</td><td data-l="Completed">${work.done}</td><td data-l="On time">${work.onTime}</td><td data-l="Overdue">${work.overdue}</td>${kinds.map((k) => html`<td data-l="${k} mark">${markText(weeks[w][k])}</td>`)}</tr>`;
 })}</table></div><p>${kinds.map((k) => html`Average ${k} mark: <b>${average(k)}</b> &nbsp; `)}</p>`}</section>`, user, { active: person === user ? 'history' : 'marks', title: person === user ? 'My history' : person });
     }
 
@@ -374,11 +410,11 @@ ${shown.map((w) => {
 <label>Given<select name="days">${insights.PERIODS.map((p) => opt(p, periodName[p], f.days))}</select></label>
 <button>Show</button></form>
 <section class="card"><h2>${total} task${total === 1 ? '' : 's'}${total > rows.length ? html` <span class="soft">(first ${rows.length} shown)</span>` : ''}</h2>
-${rows.length === 0 ? html`<p class="soft">No task matches.</p>` : html`<div class="scroll"><table>
-<tr><th>ID</th><th>Task</th><th>Person</th><th>Machine</th><th>Given</th><th>Target</th><th>Status</th><th>Time taken</th></tr>
-${rows.map((t) => html`<tr><td class="soft">${taskNo(t.id)}</td><td><a href="/task?id=${t.id}">${t.task_text}</a></td><td style="white-space:nowrap">${t.assignee}</td><td style="white-space:nowrap">${t.area || '-'}</td>
-<td style="white-space:nowrap">${toShortDate(toIsoDate(new Date(t.assigned_at)))}</td><td style="white-space:nowrap">${toShortDate(t.due_date)}</td>
-<td>${pill(t.state)}</td><td style="white-space:nowrap">${t.state.startsWith('done') ? formatDuration(taskMs(t)) : '-'}</td></tr>`)}
+${rows.length === 0 ? html`<p class="soft">No task matches.</p>` : html`<div class="scroll"><table class="stack">
+<tr class="names"><th>ID</th><th>Task</th><th>Person</th><th>Machine</th><th>Given</th><th>Target</th><th>Status</th><th>Time taken</th></tr>
+${rows.map((t) => html`<tr><td class="soft id">${taskNo(t.id)}</td><td class="main"><a href="/task?id=${t.id}">${t.task_text}</a></td><td data-l="Person" class="line">${t.assignee}</td><td data-l="Machine" class="line">${t.area || '-'}</td>
+<td data-l="Given" class="line">${toShortDate(toIsoDate(new Date(t.assigned_at)))}</td><td data-l="Target" class="line">${toShortDate(t.due_date)}</td>
+<td class="state">${pill(t.state)}</td><td data-l="Time taken" class="line ${t.state.startsWith('done') ? '' : 'none'}">${t.state.startsWith('done') ? formatDuration(taskMs(t)) : '-'}</td></tr>`)}
 </table></div>`}</section>`, user, { active: 'tasks', title: 'All tasks' });
     }
 
@@ -413,11 +449,11 @@ ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/t
 <div class="tiles"><div class="tile"><b>${rows.filter((r) => r.name !== insights.NO_MACHINE).length}</b>Machines with tasks</div>
 <div class="tile"><b>${busy}</b>With open work</div><div class="tile ${late ? 'alert' : ''}"><b>${late}</b>Overdue on machines</div></div>
 <section class="card"><h2>Each machine</h2>${rows.length === 0 ? html`<p class="soft">No tasks yet.</p>` : html`<div class="scroll"><table class="tight">
-<tr><th>Machine</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Completed (${RECENT_DAYS} days)</th><th>Last completed</th><th>Average time</th></tr>
+<tr><th>Machine</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Completed<span class="wide"> (${RECENT_DAYS} days)</span></th><th class="wide">Last completed</th><th>Average time</th></tr>
 ${rows.map((r) => html`<tr><td>${link(r, 'all', r.name)}</td><td class="n">${r.open ? link(r, 'open', r.open) : 0}</td>
 <td class="n ${r.overdue ? 'bad' : ''}">${r.overdue ? link(r, 'overdue', r.overdue) : 0}</td><td class="n">${r.doneRecent}</td>
-<td>${r.lastDone ? toShortDate(r.lastDone) : '-'}</td><td>${r.avgMs === null ? '-' : formatDuration(r.avgMs)}</td></tr>`)}
-</table></div>`}<p class="soft">Press a machine or a number to see its tasks. Average time: tasks completed in the last ${RECENT_DAYS} days, office hours only.</p></section>`, user, { active: 'machines', title: 'Machines' });
+<td class="wide">${r.lastDone ? toShortDate(r.lastDone) : '-'}</td><td>${r.avgMs === null ? '-' : formatDuration(r.avgMs)}</td></tr>`)}
+</table></div>`}<p class="soft">Press a machine or a number to see its tasks. Completed and average time: tasks completed in the last ${RECENT_DAYS} days, office hours only.</p></section>`, user, { active: 'machines', title: 'Machines' });
     }
 
     function chartsPage(user) {
@@ -437,7 +473,7 @@ ${rows.map((r) => html`<tr><td>${link(r, 'all', r.name)}</td><td class="n">${r.o
             series: [{ key: 'onTime', name: 'On time', color: COLORS.onTime }, { key: 'late', name: 'Late', color: COLORS.late }],
         }));
         const max = Math.max(1, ...d.persons.map((p) => p.done));
-        return view(html`<div class="head"><div><h1>Charts</h1><p class="soft">Point at a bar to see its numbers.</p></div></div>
+        return view(html`<div class="head"><div><h1>Charts</h1><p class="soft">The numbers are in the table under each chart.</p></div></div>
 <div class="charts">
 <section class="card"><h2>Given and completed, last ${d.days.length} days</h2>${legend([[COLORS.given, 'Given'], [COLORS.done, 'Completed']])}${daily}
 <details class="data"><summary>Show as table</summary><div class="scroll"><table class="tight"><tr><th>Day</th><th class="n">Given</th><th class="n">Completed</th></tr>
@@ -447,11 +483,11 @@ ${d.days.map((x) => html`<tr><td>${toShortDate(x.date)}${x.sunday ? ' (Sunday)' 
 ${d.weeks.map((x) => html`<tr><td>${toShortDate(x.week)}</td><td class="n">${x.onTime}</td><td class="n">${x.late}</td></tr>`)}</table></div></details></section>
 </div>
 <section class="card"><h2>Each person, last ${RECENT_DAYS} days</h2>${d.persons.length === 0 ? html`<p class="soft">Nothing completed in these days.</p>` : html`<div class="scroll"><table class="tight">
-<tr><th>Person</th><th class="n">Completed</th><th style="width:40%"></th><th class="n">On time</th><th>Average time</th></tr>
+<tr><th>Person</th><th class="n">Completed</th><th class="wide" style="width:40%"></th><th class="n">On time</th><th>Average time</th></tr>
 ${d.persons.map((p) => html`<tr><td>${p.person}</td><td class="n">${p.done}</td>
-<td>${new Html(`<div class="bar" title="${p.onTime} on time, ${p.done - p.onTime} late"><span class="ok" style="width:${(p.onTime / max) * 100}%"></span><span class="late" style="width:${((p.done - p.onTime) / max) * 100}%"></span></div>`)}</td>
+<td class="wide">${new Html(`<div class="bar" title="${p.onTime} on time, ${p.done - p.onTime} late"><span class="ok" style="width:${(p.onTime / max) * 100}%"></span><span class="late" style="width:${((p.done - p.onTime) / max) * 100}%"></span></div>`)}</td>
 <td class="n">${p.onTimePct}%</td><td>${p.avgMs === null ? '-' : formatDuration(p.avgMs)}</td></tr>`)}
-</table></div><p class="soft">Blue: completed on time. Red: completed late. Average time counts office hours only.</p>`}</section>`, user, { active: 'charts', title: 'Charts' });
+</table></div><p class="soft"><span class="wide">Blue: completed on time. Red: completed late. </span>Average time counts office hours only.</p>`}</section>`, user, { active: 'charts', title: 'Charts' });
     }
 
     // When the next pending photo goes: the next time in the list, Monday to Saturday.
