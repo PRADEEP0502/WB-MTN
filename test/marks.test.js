@@ -151,7 +151,7 @@ test('the web page', async (t) => {
     assert.match(machines, /No machine/);
     const [, charts] = await boss.get('/charts');
     assert.match(charts, /<svg class="chart"/);
-    assert.match(charts, /16\.12: Given 1, Done 0/);
+    assert.match(charts, /16\.12: Given 1, Completed 0/);
     assert.equal(charts.includes('<script'), false);
     const [, photoPage] = await boss.get('/photo');
     assert.match(photoPage, /PENDING_PHOTO_GROUP is empty/);

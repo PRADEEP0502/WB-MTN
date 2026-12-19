@@ -638,6 +638,8 @@ test('ID codes: 01s starts a task, 01D (alone or as a reply) completes it', asyn
     assert.deepEqual(parseIdCodes('01S, 02 d ok 1003d'), [
         { no: 1, kind: 'start' }, { no: 2, kind: 'done' }, { no: 1003, kind: 'done' },
     ]);
+    assert.deepEqual(parseIdCodes('01C, 02c ok completed').map((c) => [c.no, c.kind]), [[1, 'done'], [2, 'done']]);
+    for (const s of ['temperature 60c', '60 C', '3T 130c ku set pannunga', '60°C']) assert.deepEqual(parseIdCodes(s), [], s);
     assert.deepEqual(parseIdCodes('20 days, 5s, 2s, 01sx, a01d, 10 dryer'), []);
 
     const { calls, db, tracker, msg } = setup();
@@ -656,16 +658,16 @@ test('ID codes: 01s starts a task, 01D (alone or as a reply) completes it', asyn
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 2);
 });
 
-test('a reply with only "s" starts the task, only "d" completes it', async () => {
+test('a reply with only "s" starts the task, only "c" (or the older "d") completes it', async () => {
     const { calls, db, tracker, msg } = setup();
     const row = (id) => db.prepare('SELECT status, started_by FROM tasks WHERE id = ?').get(id);
     await tracker.handle(msg('m1', '@VT get key by 08.12.26'));
     await tracker.handle(msg('m2', 'S', 1, 'm1'));
     assert.deepEqual([row(1).status, row(1).started_by], ['pending', 'HOD']);
-    await tracker.handle(msg('m3', 'd', 2)); // not a reply
-    await tracker.handle(msg('m4', 'd', 2, 'unknown')); // not a reply to a task
+    await tracker.handle(msg('m3', 'c', 2)); // not a reply
+    await tracker.handle(msg('m4', 'c', 2, 'unknown')); // not a reply to a task
     assert.equal(row(1).status, 'pending');
-    await tracker.handle(msg('m5', 'd ', 3, 'm2')); // a reply to the "S" below the task
+    await tracker.handle(msg('m5', 'C ', 3, 'm2')); // a reply to the "S" below the task
     assert.equal(row(1).status, 'completed');
     assert.ok(calls.some(([name]) => name === 'close'));
 
@@ -674,6 +676,10 @@ test('a reply with only "s" starts the task, only "d" completes it', async () =>
     await tracker.handle(msg('m7', 'D', 5, 'm6'));
     assert.deepEqual([row(2).status, row(3).status], ['pending', 'pending']);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 3);
+    await tracker.handle(msg('m8', '02c', 6));
+    await tracker.handle(msg('m9', '@VT get rope', 7));
+    await tracker.handle(msg('m10', 'd', 8, 'm9'));
+    assert.deepEqual([row(2).status, row(3).status, row(4).status], ['completed', 'pending', 'completed']);
 });
 
 test('a task is assigned to the person who must do it, if their Todoist login is known', async () => {

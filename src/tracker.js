@@ -214,7 +214,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         }
     }
 
-    // "01s" / "01d" in a message, alone or as a reply. True if one was used.
+    // "01s" / "01c" in a message, alone or as a reply. True if one was used.
     function useIdCodes(message, at) {
         const found = parseIdCodes(message.body)
             .map((c) => ({ ...c, task: sql.byId.get(c.no) }))
@@ -238,7 +238,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         }
     }
 
-    // A reply with only "s" or "d" to a task message. True if it was one.
+    // A reply with only "s" or "c" to a task message. True if it was one.
     function useReplyCode(message, at) {
         const kind = message.quotedId && parseReplyCode(message.body);
         if (!kind) return false;

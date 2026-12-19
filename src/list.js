@@ -107,19 +107,27 @@ function splitStatus(text) {
     return { text: clean(match[1]), done: !/not|pending/i.test(match[2]) };
 }
 
-// "01s" = work on task 01 started, "01d" = task 01 done. Small or
-// capital letter, many in one message: "01S 02d". Gives [{ no, kind }].
+// "01s" = work on task 01 started, "01c" = task 01 completed. Small or capital
+// letter, many in one message: "01S 02c". Gives [{ no, kind }]. The older "01d"
+// still works. "60c" can also be a temperature, so c counts only when the message
+// has nothing else in it than codes and words like "ok" or "completed".
+const ID_CODE = /(?<![\p{L}\d])(\d{2,6})(?:\s?([sd])|(c))(?![\p{L}\d])/giu;
 function parseIdCodes(body) {
+    const text = String(body);
+    const others = text.replace(ID_CODE, ' ').match(/[\p{L}\p{M}\d]+/gu) || [];
+    const onlyCodes = others.every((w) => DONE_WORD.test(w) || FILLER.test(w));
     const codes = [];
-    for (const m of String(body).matchAll(/(?<![\p{L}\d])(\d{2,6})\s?([sd])(?![\p{L}\d])/giu)) {
-        codes.push({ no: Number(m[1]), kind: m[2].toLowerCase() === 's' ? 'start' : 'done' });
+    for (const m of text.matchAll(ID_CODE)) {
+        if (m[3] && !onlyCodes) continue;
+        codes.push({ no: Number(m[1]), kind: m[2]?.toLowerCase() === 's' ? 'start' : 'done' });
     }
     return codes;
 }
 
-// Only "s" or "d", as a reply to a task message: 'start' or 'done'. Else null.
+// Only "s" or "c", as a reply to a task message: 'start' or 'done'. Else null.
+// The older "d" still works.
 function parseReplyCode(body) {
-    const m = /^\s*([sd])[\s.!]*$/i.exec(String(body));
+    const m = /^\s*([scd])[\s.!]*$/i.exec(String(body));
     return m && (m[1].toLowerCase() === 's' ? 'start' : 'done');
 }
 

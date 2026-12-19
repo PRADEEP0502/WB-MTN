@@ -183,13 +183,13 @@ const loginPage = (names, error) => page(html`<div class="card narrow"><div clas
 const weekName = (week) => `${toShortDate(week)} to ${toShortDate(addDays(week, 6))}`;
 
 const workView = (work) => html`<ul class="facts">
-<li><b>${work.given}</b>New tasks</li><li><b>${work.done}</b>Done</li><li><b>${work.onTime}</b>Done on time</li>
+<li><b>${work.given}</b>New tasks</li><li><b>${work.done}</b>Completed</li><li><b>${work.onTime}</b>Completed on time</li>
 <li><b>${work.open}</b>Still open</li><li><b>${work.overdue}</b>Overdue</li>
 <li><b>${work.avgMs === null ? '-' : formatDuration(work.avgMs)}</b>Average time (office hours)</li></ul>
 ${work.list.length === 0 ? html`<p class="soft">No tasks in this week.</p>` : html`<div class="scroll"><table>
 <tr><th>Task</th><th>Target</th><th>Result</th><th>Time taken</th></tr>${work.list.map((t) => html`<tr>
 <td>${t.text}</td><td>${toShortDate(t.dueDate)}</td>
-<td class="${t.late ? 'bad' : ''}">${t.done ? (t.late ? 'Done late' : 'Done') : t.late ? 'Overdue' : 'Open'}</td>
+<td class="${t.late ? 'bad' : ''}">${t.done ? (t.late ? 'Completed late' : 'Completed') : t.late ? 'Overdue' : 'Open'}</td>
 <td>${t.done ? formatDuration(t.ms) : '-'}</td></tr>`)}</table></div>`}`;
 
 const markText = (row) =>
@@ -283,15 +283,15 @@ ${list.map((x) => html`<tr><td>${x.person}</td><td>${x.text}</td>${cols.map(([, 
 
         return view(html`<div class="head"><div><h1>Dashboard</h1><p class="soft">${toShortDate(d.today)} · updates every minute</p></div></div>
 <div class="tiles">${tile(t.open, 'Open tasks')}${tile(t.overdue, 'Overdue', t.overdue > 0)}${tile(t.dueToday, 'Target today')}
-${tile(t.doneToday, 'Done today')}${tile(t.doneWeek, 'Done this week')}${tile(pct(t.onTimePct), `On time (${RECENT_DAYS} days)`)}</div>
+${tile(t.doneToday, 'Completed today')}${tile(t.doneWeek, 'Completed this week')}${tile(pct(t.onTimePct), `On time (${RECENT_DAYS} days)`)}</div>
 <section class="card"><h2>Each person</h2><div class="scroll"><table class="tight">
-<tr><th>Person</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Today</th><th></th><th class="n">Done this week</th><th class="n">On time</th><th>Average time</th></tr>
+<tr><th>Person</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Today</th><th></th><th class="n">Completed this week</th><th class="n">On time</th><th>Average time</th></tr>
 ${shown.map((r) => html`<tr><td>${r.person}</td><td class="n">${r.open}</td><td class="n ${r.overdue ? 'bad' : ''}">${r.overdue}</td><td class="n">${r.dueToday}</td><td>${bar(r)}</td>
 <td class="n">${r.doneWeek}</td><td class="n">${pct(r.onTimePct)}</td><td>${r.avgMs === null ? '-' : formatDuration(r.avgMs)}</td></tr>`)}
-</table></div><p class="soft">Red part of the bar: overdue. On time and average time: tasks done in the last ${RECENT_DAYS} days. Times count office hours only (8 am to 8 pm, not Sunday).</p></section>
+</table></div><p class="soft">Red part of the bar: overdue. On time and average time: tasks completed in the last ${RECENT_DAYS} days. Times count office hours only (8 am to 8 pm, not Sunday).</p></section>
 ${taskList('Overdue', d.overdue, [['Target', (x) => toShortDate(x.dueDate)], ['Overdue by', (x) => `${x.daysLate} day${x.daysLate === 1 ? '' : 's'}`]])}
 ${taskList('Target today', d.dueToday, [])}
-${taskList('Done today', d.doneToday, [['Time taken', (x) => formatDuration(x.ms)], ['Result', (x) => (x.late ? 'Late' : 'On time')]])}`, user, { active: 'dashboard', title: 'Dashboard', refresh: 60 });
+${taskList('Completed today', d.doneToday, [['Time taken', (x) => formatDuration(x.ms)], ['Result', (x) => (x.late ? 'Late' : 'On time')]])}`, user, { active: 'dashboard', title: 'Dashboard', refresh: 60 });
     }
 
     // The bot never sends messages. This page only prepares the text, and the TL
@@ -305,7 +305,7 @@ ${taskList('Done today', d.doneToday, [['Time taken', (x) => formatDuration(x.ms
         );
         if (pending.length === 0) {
             return view(html`<div class="head"><h1>Pending tasks</h1></div><div class="card"><h2>Nothing is pending</h2>
-<p>All tasks with a target up to today are done.</p></div>`, user, { active: 'pending', title: 'Pending tasks' });
+<p>All tasks with a target up to today are completed.</p></div>`, user, { active: 'pending', title: 'Pending tasks' });
         }
         const text = buildPendingText(pending, today);
         return view(html`<div class="head"><h1>Pending tasks</h1></div><section class="card"><h2>Pending tasks: ${pending.length}</h2>
@@ -328,7 +328,7 @@ ${taskList('Done today', d.doneToday, [['Time taken', (x) => formatDuration(x.ms
         const shown = Object.keys(weeks).filter((w) => kinds.some((k) => weeks[w][k])).sort().reverse();
         return view(html`<div class="head"><h1>${person}: all weeks</h1></div><section class="card">
 ${shown.length === 0 ? html`<p class="soft">No marks yet.</p>` : html`<div class="scroll"><table>
-<tr><th>Week</th><th>Done</th><th>On time</th><th>Overdue</th>${kinds.map((k) => html`<th>${k} mark</th>`)}</tr>
+<tr><th>Week</th><th>Completed</th><th>On time</th><th>Overdue</th>${kinds.map((k) => html`<th>${k} mark</th>`)}</tr>
 ${shown.map((w) => {
     const work = weekWork(tasks, person, w, now());
     return html`<tr><td>${weekName(w)}</td><td>${work.done}</td><td>${work.onTime}</td><td>${work.overdue}</td>${kinds.map((k) => html`<td>${markText(weeks[w][k])}</td>`)}</tr>`;
@@ -336,7 +336,7 @@ ${shown.map((w) => {
     }
 
     const peopleOf = (user) => [...membersOf(user), user];
-    const pill = (state) => html`<span class="pill ${state.replace(' ', '-')}">${state[0].toUpperCase() + state.slice(1)}</span>`;
+    const pill = (state) => html`<span class="pill ${state.replace(' ', '-')}">${state.replace('done', 'completed').replace(/^./, (c) => c.toUpperCase())}</span>`;
     const when = (iso) => {
         if (!iso) return '-';
         const d = new Date(iso);
@@ -358,7 +358,7 @@ ${shown.map((w) => {
 <label class="grow">Search<input name="q" value="${f.q}" placeholder="Task, person or machine"></label>
 <label>Person<select name="person">${opt('', 'Everybody', f.person)}${people.map((p) => opt(p, p, f.person))}</select></label>
 <label>Machine<select name="area">${opt('', 'All machines', f.area)}${areas.map((a) => opt(a, a, f.area))}</select></label>
-<label>Status<select name="status">${opt('all', 'All', f.status)}${opt('open', 'Open', f.status)}${opt('overdue', 'Overdue', f.status)}${opt('done', 'Done', f.status)}</select></label>
+<label>Status<select name="status">${opt('all', 'All', f.status)}${opt('open', 'Open', f.status)}${opt('overdue', 'Overdue', f.status)}${opt('done', 'Completed', f.status)}</select></label>
 <label>Given<select name="days">${insights.PERIODS.map((p) => opt(p, periodName[p], f.days))}</select></label>
 <button>Show</button></form>
 <section class="card"><h2>${total} task${total === 1 ? '' : 's'}${total > rows.length ? html` <span class="soft">(first ${rows.length} shown)</span>` : ''}</h2>
@@ -385,8 +385,8 @@ ${row('Given by', t.assigned_by || '-')}
 ${row('Given on', when(t.assigned_at))}
 ${row('Target', toShortDate(t.due_date))}
 ${row('Started', t.started_at ? html`${when(t.started_at)} by ${t.started_by || '-'}` : '-')}
-${row('Done on', done ? when(t.completed_at) : '-')}
-${row('Done by', done ? t.completed_by || '-' : '-')}
+${row('Completed on', done ? when(t.completed_at) : '-')}
+${row('Completed by', done ? t.completed_by || '-' : '-')}
 ${row(done ? 'Time taken' : 'Open for', `${formatDuration(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} (office hours)`)}
 ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/task/${t.todoist_task_id}">Open in Todoist</a>` : 'Not in Todoist yet')}
 </dl></section>`, user, { active: 'tasks', title: `Task ${taskNo(t.id)}` });
@@ -401,11 +401,11 @@ ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/t
 <div class="tiles"><div class="tile"><b>${rows.filter((r) => r.name !== insights.NO_MACHINE).length}</b>Machines with tasks</div>
 <div class="tile"><b>${busy}</b>With open work</div><div class="tile ${late ? 'alert' : ''}"><b>${late}</b>Overdue on machines</div></div>
 <section class="card"><h2>Each machine</h2>${rows.length === 0 ? html`<p class="soft">No tasks yet.</p>` : html`<div class="scroll"><table class="tight">
-<tr><th>Machine</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Done (${RECENT_DAYS} days)</th><th>Last done</th><th>Average time</th></tr>
+<tr><th>Machine</th><th class="n">Open</th><th class="n">Overdue</th><th class="n">Completed (${RECENT_DAYS} days)</th><th>Last completed</th><th>Average time</th></tr>
 ${rows.map((r) => html`<tr><td>${link(r, 'all', r.name)}</td><td class="n">${r.open ? link(r, 'open', r.open) : 0}</td>
 <td class="n ${r.overdue ? 'bad' : ''}">${r.overdue ? link(r, 'overdue', r.overdue) : 0}</td><td class="n">${r.doneRecent}</td>
 <td>${r.lastDone ? toShortDate(r.lastDone) : '-'}</td><td>${r.avgMs === null ? '-' : formatDuration(r.avgMs)}</td></tr>`)}
-</table></div>`}<p class="soft">Press a machine or a number to see its tasks. Average time: tasks done in the last ${RECENT_DAYS} days, office hours only.</p></section>`, user, { active: 'machines', title: 'Machines' });
+</table></div>`}<p class="soft">Press a machine or a number to see its tasks. Average time: tasks completed in the last ${RECENT_DAYS} days, office hours only.</p></section>`, user, { active: 'machines', title: 'Machines' });
     }
 
     function chartsPage(user) {
@@ -414,12 +414,12 @@ ${rows.map((r) => html`<tr><td>${link(r, 'all', r.name)}</td><td class="n">${r.o
         const legend = (items) => html`<ul class="legend">${items.map(([color, name]) => html`<li><i style="background:${color}"></i>${name}</li>`)}</ul>`;
         const dd = (iso) => toShortDate(iso).slice(0, 5);
         const daily = new Html(barChart({
-            title: 'Tasks given and done each day',
+            title: 'Tasks given and completed each day',
             items: d.days.map((x) => ({ label: dd(x.date), faded: x.sunday, values: x })),
-            series: [{ key: 'given', name: 'Given', color: COLORS.given }, { key: 'done', name: 'Done', color: COLORS.done }],
+            series: [{ key: 'given', name: 'Given', color: COLORS.given }, { key: 'done', name: 'Completed', color: COLORS.done }],
         }));
         const weekly = new Html(barChart({
-            title: 'Tasks done each week, on time and late',
+            title: 'Tasks completed each week, on time and late',
             stacked: true,
             items: d.weeks.map((x) => ({ label: dd(x.week), values: x })),
             series: [{ key: 'onTime', name: 'On time', color: COLORS.onTime }, { key: 'late', name: 'Late', color: COLORS.late }],
@@ -427,19 +427,19 @@ ${rows.map((r) => html`<tr><td>${link(r, 'all', r.name)}</td><td class="n">${r.o
         const max = Math.max(1, ...d.persons.map((p) => p.done));
         return view(html`<div class="head"><div><h1>Charts</h1><p class="soft">Point at a bar to see its numbers.</p></div></div>
 <div class="charts">
-<section class="card"><h2>Given and done, last ${d.days.length} days</h2>${legend([[COLORS.given, 'Given'], [COLORS.done, 'Done']])}${daily}
-<details class="data"><summary>Show as table</summary><div class="scroll"><table class="tight"><tr><th>Day</th><th class="n">Given</th><th class="n">Done</th></tr>
+<section class="card"><h2>Given and completed, last ${d.days.length} days</h2>${legend([[COLORS.given, 'Given'], [COLORS.done, 'Completed']])}${daily}
+<details class="data"><summary>Show as table</summary><div class="scroll"><table class="tight"><tr><th>Day</th><th class="n">Given</th><th class="n">Completed</th></tr>
 ${d.days.map((x) => html`<tr><td>${toShortDate(x.date)}${x.sunday ? ' (Sunday)' : ''}</td><td class="n">${x.given}</td><td class="n">${x.done}</td></tr>`)}</table></div></details></section>
-<section class="card"><h2>Done each week, last ${d.weeks.length} weeks</h2>${legend([[COLORS.onTime, 'On time'], [COLORS.late, 'Late']])}${weekly}
+<section class="card"><h2>Completed each week, last ${d.weeks.length} weeks</h2>${legend([[COLORS.onTime, 'On time'], [COLORS.late, 'Late']])}${weekly}
 <details class="data"><summary>Show as table</summary><div class="scroll"><table class="tight"><tr><th>Week from</th><th class="n">On time</th><th class="n">Late</th></tr>
 ${d.weeks.map((x) => html`<tr><td>${toShortDate(x.week)}</td><td class="n">${x.onTime}</td><td class="n">${x.late}</td></tr>`)}</table></div></details></section>
 </div>
-<section class="card"><h2>Each person, last ${RECENT_DAYS} days</h2>${d.persons.length === 0 ? html`<p class="soft">Nothing done in these days.</p>` : html`<div class="scroll"><table class="tight">
-<tr><th>Person</th><th class="n">Done</th><th style="width:40%"></th><th class="n">On time</th><th>Average time</th></tr>
+<section class="card"><h2>Each person, last ${RECENT_DAYS} days</h2>${d.persons.length === 0 ? html`<p class="soft">Nothing completed in these days.</p>` : html`<div class="scroll"><table class="tight">
+<tr><th>Person</th><th class="n">Completed</th><th style="width:40%"></th><th class="n">On time</th><th>Average time</th></tr>
 ${d.persons.map((p) => html`<tr><td>${p.person}</td><td class="n">${p.done}</td>
 <td>${new Html(`<div class="bar" title="${p.onTime} on time, ${p.done - p.onTime} late"><span class="ok" style="width:${(p.onTime / max) * 100}%"></span><span class="late" style="width:${((p.done - p.onTime) / max) * 100}%"></span></div>`)}</td>
 <td class="n">${p.onTimePct}%</td><td>${p.avgMs === null ? '-' : formatDuration(p.avgMs)}</td></tr>`)}
-</table></div><p class="soft">Blue: done on time. Red: done late. Average time counts office hours only.</p>`}</section>`, user, { active: 'charts', title: 'Charts' });
+</table></div><p class="soft">Blue: completed on time. Red: completed late. Average time counts office hours only.</p>`}</section>`, user, { active: 'charts', title: 'Charts' });
     }
 
     // When the next pending photo goes: the next time in the list, Monday to Saturday.

@@ -97,7 +97,7 @@ function photoCard(tasks, now) {
         ].join('\n'))
         .join('\n');
     const body = tasks.length === 0
-        ? '<div class="done">All maintenance work is done. Nothing is pending.</div>'
+        ? '<div class="done">All maintenance work is completed. Nothing is pending.</div>'
         : `<table><thead><tr><th>ID</th><th>Work</th><th>Machine / Area</th><th>Target</th><th>Status</th></tr></thead>
 <tbody>${rows}</tbody></table>`;
     const logo = logoSrc() ? `<img class="logo" src="${logoSrc()}" alt="">` : '';
@@ -107,7 +107,7 @@ function photoCard(tasks, now) {
 <div class="stats"><div class="stat"><b>${tasks.length}</b><span>Pending</span></div>${
     late ? `<div class="stat late"><b>${late}</b><span>Overdue</span></div>` : ''}</div></div>
 ${body}
-<div class="foot"><span>Work started: send <b>ID + s</b> (01s) · Work done: send <b>ID + d</b> (01d)</span><span>Maintenance team</span></div>
+<div class="foot"><span>Work started: send <b>ID + s</b> (01s) · Work completed: send <b>ID + c</b> (01c)</span><span>Maintenance team</span></div>
 </div>`;
 }
 
@@ -134,14 +134,14 @@ const PHOTO_TITLE = 'Maintenance pending works';
 function photoCaption(tasks, now) {
     const today = toIsoDate(now);
     const head = `*${PHOTO_TITLE} ${toShortDate(today)} · ${timeLabel(now)}*`;
-    if (tasks.length === 0) return `${head}\nAll work is done. Nothing is pending.`;
+    if (tasks.length === 0) return `${head}\nAll work is completed. Nothing is pending.`;
     const late = numberPending(tasks)
         .map(({ name, tasks: own }) => [name, own.filter((t) => t.due_date < today).length])
         .filter(([, n]) => n > 0);
     const lateCount = late.reduce((sum, [, n]) => sum + n, 0);
     const lines = [head, `${tasks.length} pending${lateCount ? ` · ${lateCount} overdue` : ''}`];
     if (late.length) lines.push(`Overdue: ${late.map(([name, n]) => `${name} ${n}`).join(', ')}`);
-    lines.push('Started: send ID + s (01s). Done: send ID + d (01d)');
+    lines.push('Started: send ID + s (01s). Completed: send ID + c (01c)');
     return lines.join('\n');
 }
 
