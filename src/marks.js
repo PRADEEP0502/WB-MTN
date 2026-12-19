@@ -33,10 +33,14 @@ CREATE TABLE IF NOT EXISTS marks (
     given_at TEXT NOT NULL
 );`;
 
-// team.json: { "VT": { "tl": "PRADEEP" }, "PRADEEP": {} }
+// team.json: { "VT": { "tl": "RAVI" }, "RAVI": {}, "MD": { "role": "MD" } }
+// A person with a role (MD or Admin) sees everybody, and has no work of their own here.
+const ROLES = ['MD', 'Admin'];
 function parseTeam(json) {
-    const team = new Map(Object.entries(json).map(([name, v]) => [name, { tl: v?.tl || null }]));
-    for (const [name, { tl }] of team) {
+    const team = new Map(Object.entries(json).map(([name, v]) => [name, { tl: v?.tl || null, role: v?.role || null }]));
+    for (const [name, { tl, role }] of team) {
+        if (role && !ROLES.includes(role)) throw new Error(`team.json: the role of "${name}" must be ${ROLES.join(' or ')}`);
+        if (role && tl) throw new Error(`team.json: "${name}" has a role, so they cannot have a TL`);
         if (tl && !team.has(tl)) throw new Error(`team.json: "${tl}" (TL of "${name}") is not in the list`);
         if (tl === name) throw new Error(`team.json: "${name}" cannot be their own TL`);
     }

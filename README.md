@@ -205,6 +205,8 @@ Setup:
    }
    ```
 
+   People who must see everybody, for example the managing director, get a role: `"MD": { "role": "MD" }` or `"PRADEEP": { "role": "Admin" }`. Both see all tasks and all marks. They give no marks and have no tasks of their own here.
+
 2. Make a PIN for each person and give it only to them. Run it again if somebody forgets the PIN.
 
    ```

@@ -150,7 +150,8 @@ const ICONS = {
 const icon = (name) => new Html(`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`);
 const LOGO = new Html('<span class="logo"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg></span>');
 
-// opts: { active, title, refresh, tl }. tl: the user has team members.
+// opts: { active, title, refresh, tl, role }. tl: the user has team members.
+// role: MD or Admin, who see everybody.
 const page = (body, user, opts = {}) => {
     const links = [
         ['dashboard', '/dashboard', 'Dashboard'],
@@ -159,8 +160,8 @@ const page = (body, user, opts = {}) => {
         ['charts', '/charts', 'Charts'],
         ['photo', '/photo', 'Pending photo'],
         ['marks', '/', 'Marks'],
-        ...(opts.tl ? [['pending', '/pending', 'Pending tasks']] : []),
-        ...(user ? [['history', `/history?person=${encodeURIComponent(user)}`, 'My history']] : []),
+        ...(opts.tl || opts.role ? [['pending', '/pending', 'Pending tasks']] : []),
+        ...(user && !opts.role ? [['history', `/history?person=${encodeURIComponent(user)}`, 'My history']] : []),
     ];
     const head = html`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${opts.title ? `${opts.title} · Task tracker` : 'Task tracker'}</title>
@@ -170,7 +171,7 @@ ${opts.refresh ? html`<meta http-equiv="refresh" content="${opts.refresh}">` : '
     return html`${head}<div class="app"><aside class="side"><div class="brand">${LOGO} Task tracker</div>
 <div class="group">Overview</div>
 <ul class="menu">${links.map(([key, href, name]) => html`<li><a href="${href}" ${key === opts.active ? new Html('aria-current="page"') : ''}>${icon(key)}${name}</a></li>`)}</ul>
-<form class="me" method="post" action="/logout"><span class="avatar">${user.slice(0, 1)}</span><div>${user}<small>${opts.tl ? 'Team leader' : 'Team member'}</small></div><button>Log out</button></form>
+<form class="me" method="post" action="/logout"><span class="avatar">${user.slice(0, 1)}</span><div>${user}<small>${opts.role || (opts.tl ? 'Team leader' : 'Team member')}</small></div><button>Log out</button></form>
 </aside><div><div class="top">Overview / <b>${opts.title || 'Task tracker'}</b></div><main class="content">${body}</main></div></div></body></html>`;
 };
 
@@ -214,7 +215,12 @@ function createMarksServer({ team, marks, readTasks, photo = null, now = () => n
     let failuresAll = { count: 0, until: 0 };
     const tidyName = (text) => String(text).trim().replace(/\s+/g, ' ').toLowerCase();
     const membersOf = (tl) => [...team].filter(([, p]) => p.tl === tl).map(([name]) => name);
-    const view = (body, user, opts = {}) => page(body, user, { ...opts, tl: membersOf(user).length > 0 });
+    const view = (body, user, opts = {}) => page(body, user, { ...opts, tl: membersOf(user).length > 0, role: team.get(user)?.role });
+    // Whose tasks the user sees: MD and Admin everybody's, a TL their team's and
+    // their own, a team member only their own.
+    const seesAll = (user) => Boolean(team.get(user)?.role);
+    const workers = () => [...team].filter(([, p]) => !p.role).map(([name]) => name);
+    const peopleOf = (user) => (seesAll(user) ? workers() : [...membersOf(user), user]);
 
     function userOf(req) {
         const token = /(?:^|;\s*)wb_session=([0-9a-f]+)/.exec(req.headers.cookie || '')?.[1];
@@ -251,7 +257,7 @@ function createMarksServer({ team, marks, readTasks, photo = null, now = () => n
         const week = weeks.includes(askedWeek) ? askedWeek : weeks[0];
         const tasks = readTasks();
         const tl = team.get(user).tl;
-        const members = membersOf(user);
+        const members = seesAll(user) ? workers() : membersOf(user);
         const mine = tl && marks.marksOf(user)[week];
 
         return view(html`<div class="head"><div><h1>Marks</h1><p class="soft">${weekName(week)}</p></div></div>
@@ -264,14 +270,13 @@ ${members.map((person) => {
     const given = marks.marksOf(person)[week];
     return html`<section class="card"><h2>${person}</h2><p><a href="/history?person=${encodeURIComponent(person)}">Older weeks</a></p>
 ${workView(weekWork(tasks, person, week, now()))}<p>${person}'s own mark (TM): ${markText(given?.TM)}</p>
-${markForm(person, week, given?.TL, 'TL mark')}</section>`;
+${team.get(person).tl === user ? markForm(person, week, given?.TL, 'TL mark') : html`<p>TL mark: ${markText(given?.TL)}</p>`}</section>`;
 })}
 ${!tl && members.length === 0 ? html`<p>You have no TL and no team members in team.json.</p>` : ''}`, user, { active: 'marks', title: 'Marks' });
     }
 
-    // A TL sees their team (and their own tasks). A team member sees only their own.
     function dashboardPage(user) {
-        const people = [...membersOf(user), user];
+        const people = peopleOf(user);
         const d = buildDashboard(readTasks(), people, now());
         const t = d.totals;
         const shown = d.rows.filter((r) => r.person !== user || r.open + r.doneWeek > 0 || people.length === 1);
@@ -305,7 +310,7 @@ ${taskList('Completed today', d.doneToday, [['Time taken', (x) => formatDuration
     // The bot never sends messages. This page only prepares the text, and the TL
     // sends it from their own WhatsApp.
     function pendingPage(user) {
-        const members = membersOf(user);
+        const members = seesAll(user) ? peopleOf(user) : membersOf(user);
         if (members.length === 0) return null;
         const today = toIsoDate(now());
         const pending = readTasks().filter(
@@ -322,9 +327,9 @@ ${taskList('Completed today', d.doneToday, [['Time taken', (x) => formatDuration
 <label for="text">Or copy this text</label><textarea id="text" readonly>${text}</textarea></section>`, user, { active: 'pending', title: 'Pending tasks' });
     }
 
-    // A team member sees only their own marks. The TL sees both.
+    // A team member sees only their own marks. The TL, the MD and the Admin see both.
     function historyPage(user, person) {
-        const isTl = team.get(person)?.tl === user;
+        const isTl = team.get(person)?.tl === user || (seesAll(user) && team.has(person));
         if (!isTl && person !== user) return null;
         const weeks = marks.marksOf(person);
         const tasks = readTasks();
@@ -343,7 +348,6 @@ ${shown.map((w) => {
 })}</table></div><p>${kinds.map((k) => html`Average ${k} mark: <b>${average(k)}</b> &nbsp; `)}</p>`}</section>`, user, { active: person === user ? 'history' : 'marks', title: person === user ? 'My history' : person });
     }
 
-    const peopleOf = (user) => [...membersOf(user), user];
     const pill = (state) => html`<span class="pill ${state.replace(' ', '-')}">${state.replace('done', 'completed').replace(/^./, (c) => c.toUpperCase())}</span>`;
     const when = (iso) => {
         if (!iso) return '-';

@@ -6,7 +6,7 @@ const { parseTeam, openMarks, weekWork, weekOf } = require('../src/marks');
 const { createMarksServer } = require('../src/marks-web');
 const { buildDashboard } = require('../src/dashboard');
 
-const team = parseTeam({ VT: { tl: 'BOSS' }, RK: { tl: 'OTHER' }, BOSS: {}, OTHER: {} });
+const team = parseTeam({ VT: { tl: 'BOSS' }, RK: { tl: 'OTHER' }, BOSS: {}, OTHER: {}, CHIEF: { role: 'MD' }, ADMIN: { role: 'Admin' } });
 const now = new Date(2026, 11, 16, 12, 0); // Wednesday
 const week = '2026-12-14';
 const at = (day, hour) => new Date(2026, 11, day, hour).toISOString();
@@ -25,6 +25,8 @@ const tasks = [
 test('team.json mistakes are found', () => {
     assert.throws(() => parseTeam({ VT: { tl: 'X' } }), /not in the list/);
     assert.throws(() => parseTeam({ VT: { tl: 'VT' } }), /own TL/);
+    assert.throws(() => parseTeam({ VT: { role: 'boss' } }), /MD or Admin/);
+    assert.throws(() => parseTeam({ VT: { role: 'MD', tl: 'A' }, A: {} }), /cannot have a TL/);
 });
 
 test('weeks start on Monday', () => {
@@ -127,6 +129,20 @@ test('the web page', async (t) => {
     assert.equal((await other.mark({ person: 'VT', mark: 1 })).status, 400);
     assert.equal((await boss.mark({ person: 'VT', mark: 1 }, { origin: 'http://evil.test' })).status, 403);
     assert.match((await boss.get('/history?person=VT'))[1], /secret reason/);
+
+    // MD and Admin see everybody and both marks, but give no marks.
+    for (const name of ['CHIEF', 'ADMIN']) {
+        const top = await logIn(name);
+        const [, home] = await top.get('/');
+        assert.match(home, /TL mark: <b>4 \/ 10/);
+        assert.equal(home.includes('action="/mark"'), false);
+        assert.equal(home.includes('My history'), false);
+        assert.match((await top.get('/history?person=VT'))[1], /secret reason/);
+        assert.match((await top.get('/dashboard'))[1], /overdue/);
+        assert.equal((await top.get('/task?id=4'))[0], 200);
+        assert.equal((await top.get('/pending'))[0], 200);
+        assert.equal((await top.mark({ person: 'VT', mark: 1 })).status, 400);
+    }
 
     // The TM and other TLs do not see the TL mark.
     for (const path of ['/', '/history?person=VT']) {
