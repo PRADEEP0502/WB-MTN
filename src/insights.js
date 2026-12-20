@@ -9,7 +9,13 @@ const { byPriority } = require('./list');
 const { areaKey, areaName, displayAreaName } = require('./areas');
 
 const NO_MACHINE = 'No machine';
-const OTHER = 'Other';
+const OTHER = 'Others';
+// The departments of the mill, in the order of the Machines page.
+const DEPARTMENTS = ['Dyeing', 'Finishing', 'Boiler', 'Lab', 'Tank Side', 'Gas Shed', 'Lot Section', 'EB Room', 'Office', 'Hostel', 'MD House', OTHER];
+const sectionKey = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const DEPARTMENT_OF = new Map([...DEPARTMENTS.map((d) => [sectionKey(d), d]), ['softflow', 'Dyeing'], ['other', OTHER]]);
+// The department of a Todoist section. A section with another name is under Others.
+const departmentOf = (section) => DEPARTMENT_OF.get(sectionKey(section)) || OTHER;
 const DAY_MS = 86400000;
 
 // The same machine can be written in different ways, so machines are compared by key.
@@ -28,8 +34,9 @@ function stateOf(t, today) {
     return t.due_date < today ? 'overdue' : 'open';
 }
 
-// Machines under their category (the Todoist section), in the order of Todoist.
-// areas: [{ name, section }]. A machine without tasks is shown too.
+// Machines under their department, the machine with the most open work first.
+// areas: [{ name, section }]. Machines without tasks and departments without
+// machines are shown too.
 function machineGroups(tasks, people, now, areas = []) {
     const today = toIsoDate(now);
     const machines = new Map();
@@ -38,13 +45,12 @@ function machineGroups(tasks, people, now, areas = []) {
         if (!machines.has(key)) machines.set(key, { name, category, list: [] });
         return machines.get(key);
     };
-    for (const a of areas) add(displayAreaName(a.name), a.section || OTHER);
+    for (const a of areas) add(displayAreaName(a.name), departmentOf(a.section));
     for (const t of mine(tasks, people)) add(machineName(t.area), OTHER).list.push(t);
 
-    const groups = new Map();
+    const groups = new Map(DEPARTMENTS.map((d) => [d, []]));
     for (const { name, category, list } of machines.values()) {
         const open = list.filter((t) => !isDone(t));
-        if (!groups.has(category)) groups.set(category, []);
         groups.get(category).push({
             name,
             open: open.length,
@@ -57,10 +63,9 @@ function machineGroups(tasks, people, now, areas = []) {
             category,
             open: sum(rows, 'open'),
             overdue: sum(rows, 'overdue'),
-            rows: rows.sort((a, b) => (a.name === NO_MACHINE) - (b.name === NO_MACHINE) || b.open - a.open
+            rows: rows.sort((a, b) => (a.name === NO_MACHINE) - (b.name === NO_MACHINE) || b.open - a.open || b.overdue - a.overdue
                 || a.name.localeCompare(b.name, 'en', { numeric: true })),
-        }))
-        .sort((a, b) => (a.category === OTHER) - (b.category === OTHER));
+        }));
 }
 
 const STATUSES = ['all', 'open', 'overdue', 'done'];
@@ -133,7 +138,7 @@ function reportData(tasks, people, now, period, areas = []) {
     };
 
     const recent = done.filter((t) => doneOn(t) >= since);
-    const category = new Map(areas.map((a) => [machineKey(displayAreaName(a.name)), a.section || OTHER]));
+    const category = new Map(areas.map((a) => [machineKey(displayAreaName(a.name)), departmentOf(a.section)]));
     return {
         since,
         today,

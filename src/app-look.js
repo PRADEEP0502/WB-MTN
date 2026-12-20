@@ -77,14 +77,16 @@ main { padding: 30px 32px 48px; max-width: 1120px; }
 .tile b { display: block; font-size: 1.85rem; line-height: 1.15; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
 .tile.alert b { color: var(--warn); } .tile.ok b { color: var(--good); }
 
-/* Machines under their category. */
-.machines { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+/* Machines under their department: one row that scrolls left and right. */
+.machines { display: flex; gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #3a3a42 transparent; padding-bottom: 6px; }
+.machines .machine { flex: 0 0 158px; scroll-snap-align: start; }
+.machine.free { opacity: .62; } .machine.free::before { background: #3a3a42; }
+.machine .name { flex: 1; } .rank { display: inline-block; min-width: 22px; margin-right: 7px; padding: 1px 6px; border-radius: 99px; background: var(--main); color: #fff; font-size: .78rem; font-style: normal; font-weight: 700; text-align: center; }
+.empty { margin: 0; padding: 12px 15px; border-radius: 13px; background: #141417; color: var(--soft); font-size: .9rem; }
 .machine { display: flex; flex-direction: column; border-radius: var(--radius); padding: 13px 15px; color: var(--text); font-size: .84rem; position: relative; overflow: hidden; }
 .machine .name { font-weight: 600; font-size: .98rem; overflow-wrap: anywhere; } .machine b { font-size: 1.9rem; line-height: 1.15; font-weight: 750; margin-top: 8px; font-variant-numeric: tabular-nums; }
 .machine::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--main); } .machine.late::before { background: var(--warn); }
 
-.idle { display: flex; flex-wrap: wrap; gap: 8px; } .machines + .idle { margin-top: 10px; }
-.idle a { padding: 10px 14px; border-radius: 13px; background: #141417; color: var(--soft); font-size: .9rem; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); } .idle a:active { background: var(--card2); }
 
 /* Reports. */
 .sum-top { display: flex; align-items: center; gap: 22px; } .sum .ring { width: 116px; height: 116px; } .sum .ring .part { stroke: var(--good); } .sum .ring span { color: var(--soft); } .sum .ring b { color: var(--text); }
@@ -204,7 +206,7 @@ ${PHOTO_STYLE}
   .menu a, .menu a:hover, .menu a[aria-current] { flex-direction: column; justify-content: center; gap: 3px; padding: 4px 0; min-height: 52px; border-radius: 25px; background: none; color: #9a9aa5; font-size: 11px; font-weight: 500; line-height: 1.2; }
   .menu svg { width: 24px; height: 24px; } .menu a[aria-current] { color: #fff; background: var(--main); }
   main { padding: 10px 16px 24px; } .sub .head h1 { display: none; } .sub .head { margin-bottom: 12px; } .sub .head:not(:has(p)) { display: none; }
-  .machines { grid-template-columns: 1fr 1fr; }
+  .machines { margin: 0 -16px; padding: 0 16px; scroll-padding: 0 16px; scrollbar-width: none; } .machines::-webkit-scrollbar { display: none; }
   .tiles { grid-template-columns: 1fr 1fr; gap: 10px; } .card { padding: 16px; }
   .filters .fields { grid-template-columns: 1fr 1fr; } .filters button { grid-column: 1 / -1; } .filters label { min-width: 0; }
   .facts { grid-template-columns: repeat(3, 1fr); }

@@ -234,8 +234,8 @@ The page is made like a phone app. At the bottom are five buttons:
 
 - **Home:** open, overdue, target today and completed tasks, and one line for each person. It updates itself every minute.
 - **Tasks:** all tasks, with search and filters. Press a task to see everything about it.
-- **Machines:** every machine under its category. The category is the Todoist section of the machine (SOFTFLOW, FINISHING, ...). To change it, move the machine's header task to another section.
-- **Reports:** 7 days, 4 weeks or 3 months: tasks completed, on time and late, for the team, each category and the machines with the most work.
+- **Machines:** every machine under its department: Dyeing, Finishing, Boiler, Lab, Tank Side, Gas Shed, Lot Section, EB Room, Office, Hostel, MD House, Others. The machine with the most open work is number 1; swipe left for more. The department is the Todoist section with the same name (SOFTFLOW is Dyeing; a section with another name is under Others). To add a machine, add its header task (`* **NAME**`) in that section.
+- **Reports:** 7 days, 4 weeks or 3 months: tasks completed, on time and late, for the team, each department and the machines with the most work.
 - **More:** the pending photo, marks, the pending list for WhatsApp, and log out.
 
 A TL sees their team. A TM sees only their own tasks.

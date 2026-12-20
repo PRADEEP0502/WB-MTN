@@ -234,8 +234,11 @@ test('machines, task search and chart numbers', () => {
     const { niceMax } = require('../src/charts');
     const areas = [{ name: 'STENTER -1', section: 'FINISHING' }, { name: '6T', section: 'SOFTFLOW' }];
     const groups = insights.machineGroups(tasks, ['VT'], now, areas);
-    assert.deepEqual(groups.map((g) => [g.category, g.open, g.overdue, g.rows.map((r) => r.name)]),
-        [['FINISHING', 0, 0, ['Stenter 1']], ['SOFTFLOW', 1, 1, ['6T machine']], ['Other', 1, 0, ['No machine']]]);
+    assert.equal(groups.length, 12); // every department, also without machines
+    assert.deepEqual(groups.filter((g) => g.rows.length).map((g) => [g.category, g.open, g.overdue, g.rows.map((r) => r.name)]),
+        [['Dyeing', 1, 1, ['6T machine']], ['Finishing', 0, 0, ['Stenter 1']], ['Others', 1, 0, ['No machine']]]);
+    const places = insights.machineGroups([], ['VT'], now, [{ name: 'TANK 1', section: 'TANK SIDE' }, { name: 'DMS WORK', section: 'DMS' }]);
+    assert.deepEqual(places.filter((g) => g.rows.length).map((g) => g.category), ['Tank Side', 'Others']);
     assert.deepEqual(['24.07.26 6T machine', 'A mechine', 'SLIT OPEN-2', 'OIL BOILER', 'DMS WORK', 'MTN'].map(insights.machineName),
         ['6T machine', 'A machine', 'Slit Open 2', 'Oil Boiler', 'DMS Work', 'MTN']);
     const f = (q) => insights.readFilters(new URLSearchParams(q), ['VT']);
