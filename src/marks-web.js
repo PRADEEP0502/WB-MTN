@@ -5,7 +5,7 @@
 
 const http = require('http');
 const { formatDuration, toIsoDate, toShortDate, taskMs, taskNo } = require('./parse');
-const { buildPendingText } = require('./list');
+const { buildPendingText, priorityOf, byPriority } = require('./list');
 const { weekWork, openWeeks, addDays, MAX_MARK } = require('./marks');
 const { buildDashboard, RECENT_DAYS } = require('./dashboard');
 const insights = require('./insights');
@@ -206,6 +206,9 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
     }
 
     // One task as a card. It is used on Home and on Tasks.
+    // P1, P2 or P3 of Todoist, while the task is open.
+    const prio = (t) => (priorityOf(t) ? html`<span class="pill first">P${priorityOf(t)}</span>` : '');
+
     function taskCard(t) {
         const today = toIsoDate(now());
         const state = insights.stateOf(t, today);
@@ -216,7 +219,7 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
             : t.due_date === addDays(today, 1) ? 'Tomorrow' : null;
         const last = done ? `Took ${time(taskMs(t))}` : t.started_at ? `Started by ${initials(teamMember(t.started_by, workers()) || t.started_by || '-')}` : `Target ${toShortDate(t.due_date)}`;
         const noStart = !done && !t.started_at && t.early_c_by;
-        return html`<a class="task" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t.id)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span>${pill(state, label)}</span>
+        return html`<a class="task" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t.id)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span><span class="pills">${prio(t)}${pill(state, label)}</span></span>
 <span class="t2">${t.task_text}</span><span class="t3"><span class="who">${avatar(t.assignee, 'mini')}${t.assignee}</span>${noStart ? html`<span class="bad">C without S</span>` : html`<span>${last}</span>`}</span></a>`;
     }
 
@@ -242,6 +245,7 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
 <div class="tiles">${tile(overdueLink, t.overdue, 'Overdue', t.overdue ? 'alert' : '')}${tile(t.dueToday ? '#today' : openLink, t.dueToday, 'Target today')}
 ${tile(t.doneToday ? '#completed' : doneLink, t.doneToday, 'Completed today', t.doneToday ? 'ok' : '')}${tile('/charts', t.doneWeek, 'Completed this week')}</div>
 ${t.open + t.doneToday === 0 ? html`<div class="card none" style="margin-top:14px">${icon('ok')}All work is completed.</div>` : ''}
+${section('first', 'Finish first', d.first, openLink)}
 ${section('today', 'Target today', d.dueToday, openLink)}
 ${section('overdue', 'Overdue', d.overdue, overdueLink)}
 ${section('completed', 'Completed today', d.doneToday, doneLink)}
@@ -290,7 +294,7 @@ ${group('Work', ['pending', 'photo'])}${group('Performance', ['marks', 'history'
     const pendingOf = (user, tasks) => {
         const members = seesAll(user) ? peopleOf(user) : membersOf(user);
         const today = toIsoDate(now());
-        return tasks.filter((t) => t.status === 'pending' && t.due_date <= today && members.includes(t.assignee));
+        return tasks.filter((t) => t.status === 'pending' && t.due_date <= today && members.includes(t.assignee)).sort(byPriority);
     };
 
     function pendingPage(user) {
@@ -310,7 +314,7 @@ ${group('Work', ['pending', 'photo'])}${group('Performance', ['marks', 'history'
 <p class="soft small" style="margin:10px 0 0">WhatsApp opens with the list. Choose the group and send it yourself.</p>
 <details class="inner"><summary>See or copy the message</summary><textarea readonly aria-label="The message">${text}</textarea></details></section>
 ${people.map((person) => {
-    const list = pending.filter((t) => t.assignee === person).sort((a, b) => a.due_date.localeCompare(b.due_date));
+    const list = pending.filter((t) => t.assignee === person).sort((a, b) => byPriority(a, b) || a.due_date.localeCompare(b.due_date));
     return html`<section><div class="title"><h2>${person}</h2><span class="soft small">${list.length} pending</span></div><div class="tasks">${list.map(taskCard)}</div></section>`;
 })}`, user, opts);
     }
@@ -386,13 +390,14 @@ ${rows.length === 0 ? html`<div class="card none">No task matches.</div>` : html
         const done = state.startsWith('done');
         const row = (name, value) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
         return view(html`<div class="head"><h1>Task ${taskNo(t.id)}</h1></div>
-<section class="card">${pill(state)}<p class="task-text">${t.task_text}</p></section><dl class="info">
+<section class="card">${prio(t)} ${pill(state)}<p class="task-text">${t.task_text}</p></section><dl class="info">
 ${row('Assigned to', done ? t.given_to : html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`)}
 ${done ? row('Credit', html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`) : ''}
 ${row('Machine', t.area ? html`<a href="${tasksLink({ area: insights.machineName(t.area), days: 'all' })}">${insights.machineName(t.area)}</a>` : '-')}
 ${row('Given by', t.assigned_by || '-')}
 ${row('Given on', when(t.assigned_at))}
 ${row('Target', toShortDate(t.due_date))}
+${priorityOf(t) ? row('Priority', `P${priorityOf(t)}, finish first`) : ''}
 ${row('Started', t.started_at ? html`${when(t.started_at)} by ${t.started_by || '-'}` : '-')}
 ${!done && !t.started_at && t.early_c_by ? row('Not completed', html`<span class="bad">${t.early_c_by} sent C without S. First send ${taskNo(t.id)}s, then ${taskNo(t.id)}c.</span>`) : ''}
 ${row('Completed on', done ? when(t.completed_at) : '-')}

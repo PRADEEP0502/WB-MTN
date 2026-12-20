@@ -131,6 +131,12 @@ function parseReplyCode(body) {
     return m && (m[1].toLowerCase() === 's' ? 'start' : 'done');
 }
 
+// The priority chosen in Todoist: 1, 2 or 3 (P1 is the most urgent). 0 is none,
+// and a completed task has none.
+const priorityOf = (t) => (t.status === undefined || t.status === 'pending' ? Number(t.priority) || 0 : 0);
+// For sort(): P1, P2, P3, then the tasks without a priority.
+const byPriority = (a, b) => (priorityOf(a) || 9) - (priorityOf(b) || 9);
+
 const PENDING_TITLE = 'Pending tasks';
 
 // Groups pending tasks by person and numbers them 1, 2, 3... in that order.
@@ -179,6 +185,8 @@ module.exports = {
     splitStatus,
     normalize,
     numberPending,
+    priorityOf,
+    byPriority,
     buildPendingText,
     parsePendingText,
     parseIdCodes,

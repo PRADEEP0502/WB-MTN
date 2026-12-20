@@ -62,8 +62,9 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         list: db.prepare('SELECT * FROM lists WHERE group_id = ? AND wa_msg_id = ?'),
         lastList: db.prepare(`SELECT * FROM lists WHERE group_id = ? AND person = ?
             AND sent_at BETWEEN ? AND ? ORDER BY sent_at DESC LIMIT 1`),
-        byTodoistId: db.prepare('SELECT id, assignee, status, task_text, due_date, todoist_uid, wa_msg_id FROM tasks WHERE todoist_task_id = ?'),
+        byTodoistId: db.prepare('SELECT id, assignee, status, task_text, due_date, todoist_uid, priority, wa_msg_id FROM tasks WHERE todoist_task_id = ?'),
         setTarget: db.prepare('UPDATE tasks SET due_date = ?, task_text = ? WHERE id = ?'),
+        setPriority: db.prepare('UPDATE tasks SET priority = ? WHERE todoist_task_id = ?'),
         setOwner: db.prepare('UPDATE tasks SET assignee = ?, todoist_uid = ? WHERE id = ?'),
         setImported: db.prepare('UPDATE tasks SET todoist_task_id = ?, area = ? WHERE group_id = ? AND wa_msg_id = ?'),
         // Any group: the photo in one group shows the tasks of all groups.
@@ -224,6 +225,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             const idd = readTarget(String(t.content), added);
             const text = idd.text.replace(/^\s*(?:\d{2,6},\s*)?\d{1,2}[.,]\d{1,2}[.,]\d{2,4}[\s,:]+/, '') || t.content;
             const target = targetOf(idd.date, t);
+            // Todoist sends 4 for P1 and 1 for P4. P4 is "no priority".
+            const priority = t.priority > 1 ? 5 - t.priority : null;
             const known = sql.byTodoistId.get(String(t.id));
             if (known) {
                 // The text of a WhatsApp task stays as it was written in the group.
@@ -232,6 +235,10 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
                 if (known.status === 'pending' && (newDue !== known.due_date || newText !== known.task_text)) {
                     sql.setTarget.run(newDue, newText, known.id);
                     if (newDue !== known.due_date) log(`[Todoist] ${taskNo(known.id)} target ${known.due_date} -> ${newDue}: ${newText}`);
+                }
+                if (known.status === 'pending' && (Number(known.priority) || null) !== priority) {
+                    sql.setPriority.run(priority, String(t.id));
+                    log(`[Todoist] ${taskNo(known.id)} ${priority ? `is P${priority}, finish first` : 'has no priority now'}: ${newText}`);
                 }
                 followOwner(known, String(t.responsible_uid || ''), personOf, usual);
                 continue;
@@ -243,6 +250,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             const place = `todoist:${t.id}`;
             sql.insert.run(place, groupId, person, text, added.toISOString(), due, by);
             sql.setImported.run(String(t.id), headers.get(String(t.parent_id)) || null, groupId, place);
+            sql.setPriority.run(priority, String(t.id));
             log(`[Todoist] Imported for ${person} (assigned in Todoist by ${by}): ${text}`);
         }
     }

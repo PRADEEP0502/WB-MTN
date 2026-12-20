@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { MessageMedia } = require('whatsapp-web.js');
-const { numberPending } = require('./list');
+const { numberPending, priorityOf, byPriority } = require('./list');
 const { toIsoDate, toShortDate, taskNo } = require('./parse');
 const { sendGroupPhoto } = require('./read-only');
 
@@ -67,6 +67,9 @@ const PHOTO_STYLE = `
 #card td.st { width: 144px; }
 #card .tag { display: inline-block; white-space: nowrap; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; }
 #card .tag.late { background: #e10600; color: #fff; }
+#card tr.person.first td { background: #e10600; color: #fff; }
+#card tr.person.first span { color: #fff; }
+#card .tag.prio { background: #111; color: #fff; margin-right: 7px; padding: 2px 7px; }
 #card .tag.today { background: #e8e8e8; color: #333; }
 #card .done { text-align: center; font-size: 22px; padding: 44px 0; color: #1a7f37; font-weight: 700; }
 #card .foot { display: flex; justify-content: space-between; color: #666; font-size: 13px; margin-top: 16px;
@@ -88,10 +91,19 @@ function photoCard(tasks, now) {
         if (d <= 0) return `<span class="tag today">${d === 0 ? 'Today' : d === -1 ? 'Tomorrow' : 'Pending'}</span>`;
         return `<span class="tag late">Overdue ${d} day${d === 1 ? '' : 's'}</span>`;
     };
-    const rows = numberPending(tasks)
-        .map(({ name, tasks: own }) => [
-            `<tr class="person"><td colspan="5">${esc(name)} <span>· ${own.length} work${own.length === 1 ? '' : 's'}</span></td></tr>`,
-            ...own.map((t) => `<tr><td class="no">${t.id ? taskNo(t.id) : t.number}</td><td>${esc(t.task_text)}${t.started_at ? '<div class="tid"><b>Started</b></div>' : ''}</td>`
+    // Tasks with a priority in Todoist stand above all persons.
+    const people = numberPending(tasks);
+    const first = people.flatMap((p) => p.tasks).filter(priorityOf)
+        .sort((a, b) => byPriority(a, b) || a.due_date.localeCompare(b.due_date));
+    const groups = [
+        { name: 'FINISH FIRST', tasks: first, isFirst: true },
+        ...people.map((p) => ({ name: p.name, tasks: p.tasks.filter((t) => !priorityOf(t)) })),
+    ].filter((g) => g.tasks.length);
+    const under = (t) => [priorityOf(t) && esc(t.assignee), t.started_at && '<b>Started</b>'].filter(Boolean).join(' · ');
+    const rows = groups
+        .map(({ name, tasks: own, isFirst }) => [
+            `<tr class="person${isFirst ? ' first' : ''}"><td colspan="5">${esc(name)} <span>· ${own.length} work${own.length === 1 ? '' : 's'}</span></td></tr>`,
+            ...own.map((t) => `<tr><td class="no">${t.id ? taskNo(t.id) : t.number}</td><td>${isFirst ? `<span class="tag prio">P${priorityOf(t)}</span>` : ''}${esc(t.task_text)}${under(t) ? `<div class="tid">${under(t)}</div>` : ''}</td>`
                 + `<td class="mc${t.area ? '' : ' none'}">${t.area ? esc(areaLabel(t.area)) : '—'}</td>`
                 + `<td class="due">${toShortDate(t.due_date)}</td><td class="st">${status(t)}</td></tr>`),
         ].join('\n'))
@@ -140,6 +152,8 @@ function photoCaption(tasks, now) {
         .filter(([, n]) => n > 0);
     const lateCount = late.reduce((sum, [, n]) => sum + n, 0);
     const lines = [head, `${tasks.length} pending${lateCount ? ` · ${lateCount} overdue` : ''}`];
+    const first = tasks.filter(priorityOf).sort(byPriority);
+    if (first.length) lines.push(`*Finish first: ${first.map((t) => `${taskNo(t.id)} (P${priorityOf(t)})`).join(', ')}*`);
     if (late.length) lines.push(`Overdue: ${late.map(([name, n]) => `${name} ${n}`).join(', ')}`);
     const early = tasks.filter((t) => t.early_c_by && !t.started_at).map((t) => taskNo(t.id));
     if (early.length) lines.push(`Not completed, S was not sent: ${early.join(', ')}`);

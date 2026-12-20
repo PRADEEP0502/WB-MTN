@@ -735,6 +735,14 @@ test('tasks assigned by hand in Todoist are imported; done there is counted', as
         assert.deepEqual({ ...due() }, { due_date: expected, task_text: 'IR3,IR3 machine is not working' });
     }
 
+    // The priority of Todoist (4 = P1, 1 = none) is followed, also when it is removed.
+    for (const [priority, expected] of [[3, 2], [4, 1], [1, null]]) {
+        remote[0].priority = priority;
+        await t2.importTodoist({ projectId: 'p', groupId: 'g', personOf });
+        const saved = db.prepare('SELECT priority FROM tasks').get().priority;
+        assert.equal(saved === null ? null : Number(saved), expected);
+    }
+
     // Moved to another person in Todoist: also moved here. The usual owner of all
     // new tasks (U-B) changes nothing, unless the task was moved before.
     const owner = () => db.prepare('SELECT assignee FROM tasks').get().assignee;

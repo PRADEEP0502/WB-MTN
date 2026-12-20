@@ -31,6 +31,21 @@ test('pending photo: numbers match the caption, text is escaped', () => {
     assert.match(buildPendingHtml([], now), /Nothing is pending/);
 });
 
+test('tasks with a Todoist priority stand first in the photo', () => {
+    const { photoCaption } = require('../src/pending-photo');
+    const now = new Date(2026, 11, 16, 19, 0);
+    const task = (id, assignee, task_text, priority) => ({ id, assignee, task_text, priority, due_date: '2026-12-16', status: 'pending' });
+    const tasks = [task(1, 'Arun', 'Oil check', null), task(2, 'Arun', 'Belt', '3'), task(3, 'VT', 'Felt gap', '1')];
+    const html = buildPendingHtml(tasks, now);
+    const order = ['FINISH FIRST', 'Felt gap', 'Belt', 'Arun <span>· 1 work<', 'Oil check'].map((x) => html.indexOf(x));
+    assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)), String(order));
+    assert.ok(!html.includes('VT <span>')); // no empty group
+    assert.match(photoCaption(tasks, now), /Finish first: 03 \(P1\), 02 \(P3\)/);
+    const none = tasks.map((t) => ({ ...t, priority: null }));
+    assert.ok(!buildPendingHtml(none, now).includes('FINISH FIRST'));
+    assert.ok(!photoCaption(none, now).includes('Finish first'));
+});
+
 test('pending photo settings', () => {
     const old = { ...process.env };
     try {

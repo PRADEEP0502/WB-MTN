@@ -5,6 +5,7 @@
 
 const { toIsoDate, taskMs, taskNo } = require('./parse');
 const { addDays } = require('./marks');
+const { byPriority } = require('./list');
 const { areaKey, areaName, displayAreaName } = require('./areas');
 
 const NO_MACHINE = 'No machine';
@@ -95,7 +96,7 @@ function findTasks(tasks, people, filters, now) {
             const text = `${taskNo(t.id)} ${t.task_text} ${t.assignee} ${t.area || ''} ${machineName(t.area)} ${t.assigned_by || ''}`.toLowerCase();
             return words.every((w) => text.includes(w));
         })
-        .sort((a, b) => b.assigned_at.localeCompare(a.assigned_at));
+        .sort((a, b) => byPriority(a, b) || b.assigned_at.localeCompare(a.assigned_at));
     return { total: found.length, rows: found.slice(0, MAX_ROWS) };
 }
 

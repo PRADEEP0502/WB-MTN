@@ -4,6 +4,7 @@
 
 const { toIsoDate, taskMs } = require('./parse');
 const { weekOf, addDays } = require('./marks');
+const { priorityOf, byPriority } = require('./list');
 
 const RECENT_DAYS = 30; // on-time rate and average time look at this many days
 
@@ -37,7 +38,7 @@ function buildDashboard(tasks, people, now) {
 
     const sum = (key) => rows.reduce((s, r) => s + r[key], 0);
     const recentAll = done.filter((t) => doneOn(t) >= since);
-    const byDue = (a, b) => a.due_date.localeCompare(b.due_date) || a.assigned_at.localeCompare(b.assigned_at);
+    const byDue = (a, b) => byPriority(a, b) || a.due_date.localeCompare(b.due_date) || a.assigned_at.localeCompare(b.assigned_at);
 
     return {
         today,
@@ -53,6 +54,7 @@ function buildDashboard(tasks, people, now) {
         },
         rows,
         // The task rows themselves.
+        first: open.filter(priorityOf).sort(byDue),
         overdue: open.filter((t) => t.due_date < today).sort(byDue),
         dueToday: open.filter((t) => t.due_date === today).sort(byDue),
         doneToday: done
