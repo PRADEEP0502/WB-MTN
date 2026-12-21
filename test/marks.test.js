@@ -17,7 +17,7 @@ const tasks = [
     task('old and finished before', at(8, 9), '2026-12-09', at(9, 9)),
     task('from last week, late', at(11, 9), '2026-12-12', at(14, 9)),
     task('on time', at(14, 9), '2026-12-15', at(14, 19)),
-    { ...task('overdue', at(14, 9), '2026-12-15'), area: '6T mechine' },
+    { ...task('overdue', at(14, 9), '2026-12-15'), area: '6T mechine', started_at: at(16, 9), started_by: 'vt' },
     task('open <b>', at(16, 9), '2026-12-17'),
     task('deleted', at(14, 9), '2026-12-15', null, 'cancelled'),
 ].map((t, i) => ({ ...t, id: i + 1 }));
@@ -129,7 +129,11 @@ test('the web page', async (t) => {
     assert.equal((await other.mark({ person: 'VT', mark: 1 })).status, 400);
     assert.match((await boss.get(`/marks?week=${week}&saved=VT`))[1], /The mark is saved/);
     assert.equal((await boss.mark({ person: 'VT', mark: 1 }, { origin: 'http://evil.test' })).status, 403);
-    assert.match((await boss.get('/history?person=VT'))[1], /secret reason/);
+    const vtHistory = (await boss.get('/history?person=VT'))[1];
+    assert.match(vtHistory, /secret reason/);
+    // The work VT started and completed, newest first.
+    assert.match(vtHistory, /04 · overdue<\/span><small><b>Started<\/b> 16\.12\.26 09:00 · 6T machine[\s\S]*<b>Completed<\/b> 14\.12\.26 19:00/);
+    assert.match((await boss.get('/'))[1], /Working now: 1[\s\S]*pill started[\s\S]*09:00 by VT/);
 
     // MD and Admin see everybody and both marks, but give no marks.
     for (const name of ['CHIEF', 'ADMIN']) {

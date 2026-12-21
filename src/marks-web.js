@@ -105,6 +105,7 @@ const loginPage = (error) => page(html`<main class="hello"><img src="/app/icon-5
 const time = (ms) => formatDuration(ms).replace(/ 0 mins$/, '');
 const weekName = (week) => `${toShortDate(week)} to ${toShortDate(addDays(week, 6))}`;
 
+const WORK_DAYS = 14; // the work list on the history page
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
 
 const workView = (work) => html`<ul class="facts">
@@ -208,6 +209,10 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
     // P1, P2 or P3 of Todoist, while the task is open.
     const prio = (t) => (priorityOf(t) ? html`<span class="pill first">P${priorityOf(t)}</span>` : '');
 
+    const memberOf = (name) => teamMember(name, workers());
+    // "08:58" today, else "20.12 08:58".
+    const clock = (iso) => (toIsoDate(new Date(iso)) === toIsoDate(now()) ? when(iso).slice(-5) : when(iso).slice(0, 5) + when(iso).slice(-6));
+
     function taskCard(t) {
         const today = toIsoDate(now());
         const state = insights.stateOf(t, today);
@@ -216,16 +221,19 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
             : state === 'overdue' ? `Overdue ${days(insights.daysBetween(t.due_date, today))}`
             : t.due_date === today ? 'Today'
             : t.due_date === addDays(today, 1) ? 'Tomorrow' : null;
-        const last = done ? `Took ${time(taskMs(t))}` : t.started_at ? `Started by ${initials(teamMember(t.started_by, workers()) || t.started_by || '-')}` : `Target ${toShortDate(t.due_date)}`;
+        const last = done ? `Took ${time(taskMs(t))}` : t.started_at ? `${clock(t.started_at)} by ${initials(memberOf(t.started_by) || t.started_by || '-')}` : `Target ${toShortDate(t.due_date)}`;
         const noStart = !done && !t.started_at && t.early_c_by;
-        return html`<a class="task" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t.id)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span><span class="pills">${prio(t)}${pill(state, label)}</span></span>
+        return html`<a class="task" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t.id)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span><span class="pills">${prio(t)}${!done && t.started_at ? html`<span class="pill started">Started</span>` : ''}${pill(state, label)}</span></span>
 <span class="t2">${t.task_text}</span><span class="t3"><span class="who">${avatar(t.assignee, 'mini')}${t.assignee}</span>${noStart ? html`<span class="bad">C without S</span>` : html`<span>${last}</span>`}</span></a>`;
     }
 
     function homePage(user) {
         const people = peopleOf(user);
         const at = now();
-        const d = buildDashboard(readTasks(), people, at);
+        const all = readTasks();
+        const d = buildDashboard(all, people, at);
+        const working = all.filter((x) => x.status === 'pending' && x.started_at && people.includes(x.assignee))
+            .sort((a, b) => b.started_at.localeCompare(a.started_at));
         const t = d.totals;
         const part = at.getHours() < 12 ? 'morning' : at.getHours() < 17 ? 'afternoon' : 'evening';
         const openLink = tasksLink({ status: 'open', days: 'all' });
@@ -245,6 +253,7 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
 ${tile(t.doneToday ? '#completed' : doneLink, t.doneToday, 'Completed today', t.doneToday ? 'ok' : '')}${tile('/charts', t.doneWeek, 'Completed this week')}</div>
 ${t.open + t.doneToday === 0 ? html`<div class="card none" style="margin-top:14px">${icon('ok')}All work is completed.</div>` : ''}
 ${section('first', 'Finish first', d.first, openLink)}
+${section('working', 'Working now', working, tasksLink({ status: 'open', days: 'all' }))}
 ${section('today', 'Target today', d.dueToday, openLink)}
 ${section('overdue', 'Overdue', d.overdue, overdueLink)}
 ${section('completed', 'Completed today', d.doneToday, doneLink)}
@@ -335,7 +344,16 @@ ${people.map((person) => {
         };
         const shown = Object.keys(weeks).filter((w) => kinds.some((k) => weeks[w][k])).sort().reverse();
         const title = person === user ? 'My history' : person;
+        const since = addDays(toIsoDate(now()), -WORK_DAYS + 1);
+        const work = tasks.flatMap((t) => [
+            t.started_at && memberOf(t.started_by) === person && { at: t.started_at, t, kind: 'Started' },
+            t.status === 'completed' && t.completed_at && t.assignee === person && { at: t.completed_at, t, kind: 'Completed' },
+        ]).filter((e) => e && toIsoDate(new Date(e.at)) >= since).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
+        const workList = html`<div class="title"><h2>${person === user ? 'My work' : 'Work'}</h2><span class="soft small">last ${WORK_DAYS} days</span></div>
+${work.length === 0 ? html`<div class="card none">No work started or completed in the last ${WORK_DAYS} days. Send ID + s (01s) when the work starts.</div>`
+    : html`<ul class="list work">${work.map((e) => html`<li><a class="row" href="/task?id=${e.t.id}"><span class="sign ${e.kind.toLowerCase()}">${icon(e.kind === 'Started' ? 'history' : 'ok')}</span><div><span class="what">${taskNo(e.t.id)} · ${e.t.task_text}</span><small><b>${e.kind}</b> ${when(e.at)}${e.t.area ? ` · ${insights.machineName(e.t.area)}` : ''}</small></div>${icon('go')}</a></li>`)}</ul>`}`;
         return view(html`<div class="head"><h1>${title}</h1></div>
+${workList}
 ${shown.length === 0 ? html`<div class="card none">${icon('marks')}No marks yet. They are shown here week by week.</div>` : html`<section class="card sum rings">${kinds.map(averageRing)}<div><b>Average mark</b><span class="soft small">of ${shown.length} week${shown.length === 1 ? '' : 's'}, from 1 to ${MAX_MARK}</span></div></section>
 <div class="title"><h2>Week by week</h2></div>${shown.map((w) => html`<section class="card week"><div class="week-name">${weekName(w)}<small>${workLine(weekWork(tasks, person, w, now()))}</small></div>
 ${kinds.map((k) => markView(k === 'TL' ? 'TL mark' : person === user ? 'My mark' : 'Own mark (TM)', weeks[w][k]))}</section>`)}`}`, user, {
@@ -383,7 +401,8 @@ ${rows.length === 0 ? html`<div class="card none">No task matches.</div>` : html
     }
 
     function taskPage(user, id, back) {
-        const t = readTasks().find((x) => String(x.id) === String(id) && x.status !== 'cancelled' && peopleOf(user).includes(x.assignee));
+        const t = readTasks().find((x) => String(x.id) === String(id) && x.status !== 'cancelled'
+            && (peopleOf(user).includes(x.assignee) || peopleOf(user).includes(memberOf(x.started_by))));
         if (!t) return null;
         const state = insights.stateOf(t, toIsoDate(now()));
         const done = state.startsWith('done');

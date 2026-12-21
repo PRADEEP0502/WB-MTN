@@ -102,6 +102,9 @@ main { padding: 30px 32px 48px; max-width: 1120px; }
 .task .t3 { margin-top: auto; } .task .who { display: flex; align-items: center; gap: 8px; } .task .t3 > :last-child { flex: none; }
 .pill { display: inline-block; flex: none; padding: 3px 10px; border-radius: 99px; font-size: .77rem; font-weight: 600; white-space: nowrap; background: var(--card2); color: #c9c9d1; }
 .pills { display: flex; flex: none; gap: 6px; }
+.pill.started { color: #fff; background: #2f6fdb; }
+.sign.started { background: #2f6fdb; } .sign.completed { background: #17845a; }
+.work .what { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .work small b { color: var(--text); font-weight: 600; }
 .pill.first { color: #fff; background: #d0281f; }
 .pill.overdue, .pill.done-late { color: var(--warn); background: rgba(255, 176, 74, .14); }
 .pill.done { color: var(--good); background: rgba(61, 220, 151, .13); }

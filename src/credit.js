@@ -16,7 +16,8 @@ const simple = (name) => String(name || '').toLowerCase().replace(/[^a-z]/g, '')
 // other. If two members fit, nobody is chosen. SENDER_NAMES (.env) comes first.
 function teamMember(written, people) {
     const name = loadSenderNames()[String(written || '').trim().toLowerCase()] || written;
-    if (people.includes(name)) return name;
+    const same = people.find((person) => person.toLowerCase() === String(name || '').trim().toLowerCase());
+    if (same) return same;
     const wanted = simple(name);
     const found = people.filter((person) => {
         const own = simple(person);
