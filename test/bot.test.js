@@ -794,3 +794,17 @@ test('the target date written in a Todoist task', () => {
     assert.deepEqual(read('Replace belt 45.13.26').date, null);
     assert.deepEqual(read('Change 2 filters on 5T'), { text: 'Change 2 filters on 5T', date: null });
 });
+
+test('every group message is kept with what the bot did', async () => {
+    const { db, tracker, msg, say } = setup();
+    await tracker.handle({ ...msg('m1', '@VT get key'), groupName: 'L3' });
+    await tracker.handle(msg('m2', '01s', 1));
+    await tracker.handle(msg('m3', 's', 2, 'unknown'));
+    await tracker.handle(msg('m3', 's', 2, 'unknown')); // read again after a restart: the first answer stays
+    await tracker.handle(say('v1', 3));
+    const rows = db.prepare('SELECT wa_msg_id, group_name, kind, body, notes FROM messages ORDER BY sent_at').all();
+    assert.deepEqual(rows.map((r) => [r.wa_msg_id, r.kind]), [['m1', 'text'], ['m2', 'text'], ['m3', 'text'], ['v1', 'voice']]);
+    assert.equal(rows[0].group_name, 'L3');
+    assert.match(JSON.parse(rows[1].notes)[0], /^\[ID\] 01 started by HOD/);
+    assert.match(JSON.parse(rows[2].notes)[0], /not a reply to a known task/);
+});

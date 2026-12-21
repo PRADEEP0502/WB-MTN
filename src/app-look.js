@@ -76,6 +76,19 @@ main { padding: 30px 32px 48px; max-width: 1120px; }
 .tile { display: block; color: var(--soft); border-radius: var(--radius); padding: 15px 16px; font-size: .87rem; }
 .tile b { display: block; font-size: 1.85rem; line-height: 1.15; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
 .tile.alert b { color: var(--warn); } .tile.ok b { color: var(--good); }
+.tiles.three { grid-template-columns: repeat(3, 1fr); margin-top: 4px; }
+.msgs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.msg { position: relative; padding: 13px 15px 13px 18px; border-radius: 15px; background: linear-gradient(180deg, #1d1d21, #161619); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .055); overflow-wrap: anywhere; }
+.msg::before { content: ""; position: absolute; left: 0; top: 13px; bottom: 13px; width: 3px; border-radius: 0 3px 3px 0; background: #55555e; }
+.msg.k-made::before { background: var(--good); } .msg.k-action::before { background: #2f6fdb; } .msg.k-wait::before { background: var(--warn); } .msg.k-bad::before { background: var(--red-text); }
+.msg .from { display: flex; justify-content: space-between; gap: 10px; font-size: .9rem; } .msg .from span { color: var(--soft); font-size: .8rem; text-align: right; }
+.msg .said { margin: 5px 0 8px; color: #d9d9df; font-size: .92rem; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.msg .tag { display: inline-block; padding: 1px 7px; border-radius: 6px; background: var(--card2); color: var(--soft); font-size: .74rem; font-weight: 600; }
+.msg .did { display: flex; gap: 8px; margin: 0; font-size: .85rem; color: var(--soft); } .msg .did i { flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: #55555e; }
+.msg .did .pill { margin: 2px 0 0 2px; }
+.msg.k-made .did i { background: var(--good); } .msg.k-action .did i { background: #2f6fdb; } .msg.k-wait .did i { background: var(--warn); } .msg.k-bad .did i { background: var(--red-text); }
+.msg.k-bad .did span { color: var(--red-text); } .msg.k-wait .did span { color: var(--warn); }
+.sign.whatsapp { background: #17845a; }
 
 /* Machines under their department: one row that scrolls left and right. */
 .machines { display: flex; gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #3a3a42 transparent; padding-bottom: 6px; }
@@ -236,6 +249,7 @@ const ICONS = {
     back: '<path d="M15 5l-7 7 7 7"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
     ok: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16 9.5"/>',
+    whatsapp: '<path d="M4 20l1.3-4.2A8.5 8.5 0 1 1 8.4 19z"/><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1.2-1.6-2-1-1 .8a4 4 0 0 1-1.9-1.9l.8-1-1-2z"/>',
 };
 // A gear is easier to draw with numbers than by hand.
 ICONS.machines = (() => {

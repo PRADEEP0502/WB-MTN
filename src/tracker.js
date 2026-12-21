@@ -31,6 +31,7 @@ const { areaByName, findArea, shortAreaName } = require('./areas');
 const MINUTE = 60000;
 const NAME_AFTER_VOICE = 5 * MINUTE;
 const VOICE_MAX_AGE = 7 * 24 * 60 * MINUTE;
+const MESSAGE_DAYS = 60; // messages kept for the app's WhatsApp page
 
 // The main logic. It receives plain message objects, so it can be tested
 // without WhatsApp: { id, groupId, timestamp, body, sender, quotedId, mentions, voiceId }
@@ -42,8 +43,18 @@ const { isPhotoCaption } = require('./pending-photo');
 
 // assigneeId(person) gives the Todoist user that the task is assigned to, or null.
 // memberName(uid) gives the name of a Todoist project member.
-function createTracker({ db, todoist, people, readVoice, areas = () => [], assigneeId = () => null, memberName = () => null, defaultPerson = null, log = console.log }) {
+function createTracker({ db, todoist, people, readVoice, areas = () => [], assigneeId = () => null, memberName = () => null, defaultPerson = null, log: print = console.log }) {
+    // While a message is handled, the log lines are also kept for it (the app's WhatsApp page).
+    let notes = null;
+    const log = (...parts) => {
+        if (notes) notes.push(parts.join(' '));
+        print(...parts);
+    };
     const sql = {
+        // The first time a message is handled wins: after a restart it is read again.
+        addMessage: db.prepare(`INSERT OR IGNORE INTO messages
+            (group_id, wa_msg_id, group_name, sent_at, sender, kind, body, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
+        oldMessages: db.prepare('DELETE FROM messages WHERE sent_at < ?'),
         insert: db.prepare(`INSERT OR IGNORE INTO tasks
             (wa_msg_id, group_id, assignee, task_text, assigned_at, due_date, assigned_by)
             VALUES (?, ?, ?, ?, ?, ?, ?)`),
@@ -703,9 +714,25 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         }
     }
 
+    function saveMessage(message, lines) {
+        const at = new Date(message.timestamp * 1000);
+        sql.addMessage.run(
+            message.groupId, message.id, message.groupName || null, at.toISOString(), message.sender,
+            message.voiceId ? 'voice' : 'text', String(message.body || '').slice(0, 2000), JSON.stringify(lines),
+        );
+        sql.oldMessages.run(new Date(at - MESSAGE_DAYS * 24 * 60 * MINUTE).toISOString());
+    }
+
     async function handle(message) {
-        if (message.voiceId) await recordVoice(message);
-        else recordText(message);
+        notes = [];
+        try {
+            if (message.voiceId) await recordVoice(message);
+            else recordText(message);
+        } finally {
+            const lines = notes;
+            notes = null;
+            saveMessage(message, lines);
+        }
         sql.seen.run(message.groupId, message.timestamp);
         await sync();
     }

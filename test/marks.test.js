@@ -286,3 +286,48 @@ test('credit goes to the team member who finished the task', (t) => {
     assert.equal(who('adaikalaraj. A', 'adaikalaraj. A').given_to, 'Meenakshi Sundaram');
     assert.equal(taskMs(row), 2 * 3600000); // from the start, not from 9 am
 });
+
+test('the WhatsApp page shows each message and what the bot did', async (t) => {
+    const marks = openMarks(team, ':memory:');
+    const pins = Object.fromEntries([...team.keys()].map((name) => [name, marks.newPin(name)]));
+    const sent = (h) => new Date(2026, 11, 16, h).toISOString();
+    const message = (id, h, body, notes, kind = 'text') => ({ group_id: 'g', wa_msg_id: id, group_name: 'L3', sent_at: sent(h), sender: 'Sri', kind, body, notes: JSON.stringify(notes) });
+    const messages = [
+        message('m1', 9, 'fix 6T <pump>', []),
+        message('m2', 10, '04s', ['[ID] 04 started by Sri: overdue']),
+        message('m3', 11, 's', ['[Reply] "s" from Sri is not a reply to a known task (it answers: "old work"). Send ID + s, for example 07s']),
+        message('v1', 11, '', [], 'voice'),
+        message('m4', 12, 'good morning', ['[Text] Not a task, ignored: "good morning"']),
+        { ...message('m0', 9, 'yesterday work', []), sent_at: new Date(2026, 11, 15, 9).toISOString() },
+    ].reverse();
+    const voices = [{ group_id: 'g', wa_msg_id: 'v1', status: 'new', tries: 2, answer: null }];
+    const rows = tasks.map((x) => (x.id === 1 ? { ...x, group_id: 'g', wa_msg_id: 'm1' } : x));
+    const server = createMarksServer({ team, marks, readTasks: () => rows, readMessages: () => ({ messages, voices }), now: () => now });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => {
+        server.close();
+        marks.close();
+    });
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const as = async (name, path) => {
+        const res = await fetch(`${base}/login`, { method: 'POST', body: new URLSearchParams({ name, pin: pins[name] }), redirect: 'manual' });
+        const r = await fetch(base + path, { headers: { cookie: res.headers.get('set-cookie').split(';')[0] } });
+        return [r.status, await r.text()];
+    };
+    const [status, page] = await as('BOSS', '/whatsapp');
+    assert.equal(status, 200);
+    assert.match(page, /fix 6T &#60;pump&#62;/);
+    assert.match(page, /k-made[\s\S]*Task made:[\s\S]*href="\/task\?id=1">01 completed/);
+    assert.match(page, /k-action[\s\S]*Task 04 started[\s\S]*href="\/task\?id=4">04 started/);
+    assert.match(page, /k-bad[\s\S]*the task is not known \(it answers: &#34;old work&#34;\)/);
+    assert.match(page, /k-wait[\s\S]*Waiting for Gemini to read it \(tried 2 times\)/);
+    assert.match(page, /Not a work message, so no task/);
+    assert.equal(page.includes('yesterday work'), false);
+    assert.match(page, /<b>5<\/b>Messages/);
+    assert.match(page, /<b>2<\/b>Need a look/);
+    const look = (await as('BOSS', '/whatsapp?show=look'))[1];
+    assert.equal(look.includes('good morning'), false);
+    assert.match((await as('BOSS', '/whatsapp?day=yesterday'))[1], /yesterday work/);
+    assert.match((await as('CHIEF', '/more'))[1], /href="\/whatsapp"/);
+    assert.equal((await as('VT', '/whatsapp'))[0], 403);
+});

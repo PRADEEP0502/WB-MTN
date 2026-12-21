@@ -139,9 +139,11 @@ async function main() {
     }
 
     const handled = new Set();
+    const groupNames = new Map(); // for the app's WhatsApp page
     async function handle(msg) {
         if (handled.has(msg.id.id)) return;
-        await tracker.handle(await toPlainMessage(client, msg, people, senderNames));
+        const message = await toPlainMessage(client, msg, people, senderNames);
+        await tracker.handle({ ...message, groupName: groupNames.get(message.groupId) || null });
         handled.add(msg.id.id);
     }
 
@@ -149,6 +151,7 @@ async function main() {
         for (const id of groupIds) {
             try {
                 const chat = await client.getChatById(id);
+                if (chat.name) groupNames.set(id, chat.name);
                 const messages = await chat.fetchMessages({ limit });
                 messages.sort((a, b) => a.timestamp - b.timestamp);
                 for (const msg of messages) {

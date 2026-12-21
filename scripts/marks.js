@@ -44,11 +44,20 @@ function cached(what) {
 }
 const readTasks = cached((db) => db.prepare('SELECT * FROM tasks ORDER BY assigned_at').all());
 const readAreaList = cached(readAreas);
+// The last MESSAGE_DAYS days of group messages, with their voice rows.
+const MESSAGE_DAYS = 8;
+const readMessages = cached((db) => {
+    const since = new Date(Date.now() - MESSAGE_DAYS * 86400000).toISOString();
+    return {
+        messages: db.prepare('SELECT * FROM messages WHERE sent_at >= ? ORDER BY sent_at DESC').all(since),
+        voices: db.prepare('SELECT group_id, wa_msg_id, status, tries, answer FROM voice WHERE sent_at >= ?').all(since),
+    };
+});
 
 try {
     const team = loadTeam();
     const photo = process.env.WA_GROUP_IDS ? loadPendingPhoto(loadGroupIds()) : null;
-    const server = createMarksServer({ team, marks: openMarks(team), readTasks, readAreas: readAreaList, photo });
+    const server = createMarksServer({ team, marks: openMarks(team), readTasks, readAreas: readAreaList, readMessages, photo });
     server.on('error', (error) => {
         const inUse = error.code === 'EADDRINUSE';
         console.error('Error:', inUse ? `Port ${PORT} is in use. Is the page already open?` : error.message);

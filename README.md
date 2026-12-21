@@ -235,6 +235,7 @@ The page is made like a phone app. At the bottom are five buttons:
 - **Home:** open, overdue, target today and completed tasks, and one line for each person. It updates itself every minute.
 - **Tasks:** all tasks, with search and filters. Press a task to see everything about it.
 - **Started work:** a task with `01s` gets a blue **Started** label with the time and the person. Home shows **Working now**, and My history shows the work the person started and completed in the last 14 days.
+- **WhatsApp page** (More > WhatsApp, for the TL, MD and Admin): every group message with what the bot did. Green: a task was made. Blue: S or C was used. Orange: a voice message waits for Gemini. Red: needs a look, for example an S to a message that is not a task. Choose Today, Yesterday or Last 7 days, or only "Need a look". Messages are kept for 60 days.
 - **Machines:** every machine under its department: Dyeing, Finishing, Boiler, Lab, Tank Side, Gas Shed, Lot Section, EB Room, Office, Hostel, MD House, Others. The machine with the most open work is number 1; swipe left for more. The department is the Todoist section with the same name (SOFTFLOW is Dyeing; a section with another name is under Others). To add a machine, add its header task (`* **NAME**`) in that section.
 - **Reports:** 7 days, 4 weeks or 3 months: tasks completed, on time and late, for the team, each department and the machines with the most work.
 - **More:** the pending photo, marks, the pending list for WhatsApp, and log out.

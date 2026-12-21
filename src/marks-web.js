@@ -60,6 +60,7 @@ const extraLinks = (user, opts) => [
     ['photo', '/photo', 'Pending photo'],
     ['marks', '/marks', 'Marks'],
     ...(opts.tl || opts.role ? [['pending', '/pending', 'Pending tasks']] : []),
+    ...(opts.tl || opts.role ? [['whatsapp', '/whatsapp', 'WhatsApp']] : []),
     ...(user && !opts.role ? [['history', `/history?person=${encodeURIComponent(user)}`, 'My history']] : []),
 ];
 
@@ -109,6 +110,75 @@ const time = (ms) => formatDuration(ms).replace(/ 0 mins$/, '');
 const weekName = (week) => `${toShortDate(week)} to ${toShortDate(addDays(week, 6))}`;
 
 const WORK_DAYS = 14; // the work list on the history page
+
+// The bot's log lines for one message, in words for the WhatsApp page:
+// [pattern, words, kind]. kind: action (S or C used), bad (needs a look) or none.
+const SAYINGS = [
+    [/not a reply to a known task(?: \(it answers: "([\s\S]*)"\))?/, (x) => `S or C, but the task is not known${!x[1] ? '' : /^\((ptt|audio)\)$/.test(x[1]) ? ' (it answers a voice message)' : ` (it answers: "${x[1]}")`}. Send ID + s, for example 07s`, 'bad'],
+    [/^\[ID\] (\d+) started by/, (x) => `Task ${x[1]} started`, 'action'],
+    [/^\[ID\] (\d+) done by/, (x) => `Task ${x[1]} completed`, 'action'],
+    [/^\[ID\] (\d+) is not completed/, (x) => `C for ${x[1]} without S. First S, then C`, 'bad'],
+    [/^\[ID\] (\d+) is already (\w+)/, (x) => `Task ${x[1]} was already ${x[2]}`, 'none'],
+    [/^\[ID\] (\d+) was already started/, (x) => `Task ${x[1]} was already started`, 'none'],
+    [/answers a message with the text of task (\d+)/, (x) => `Found task ${x[1]} by its text`, 'action'],
+    [/"s" from .* is kept/, () => 'S is kept: the voice message is not read yet', 'action'],
+    [/"c" from .* is kept/, () => 'C is kept: the voice message is not read yet', 'action'],
+    [/to a voice message without "s"/, () => 'C without S on a voice message. First S, then C', 'bad'],
+    [/is for which task\? Send the ID with it\. Tasks: (.*)/, (x) => `Which task? Send the ID with it (${x[1]})`, 'bad'],
+    [/Which task is done/, () => 'Which task is done? Reply with the number', 'bad'],
+    [/Not a task, ignored/, () => 'Not a work message, so no task', 'none'],
+    [/Not a completion, ignored/, () => 'A reply, no task', 'none'],
+    [/Tagged number (\S+) is not in config/, (x) => `Tagged ${x[1]} is not in the team list`, 'bad'],
+    [/Ignored a list from/, () => 'A list from a number that is not in the team', 'bad'],
+    [/no task text/, () => 'A name is tagged, but there is no work in it', 'bad'],
+];
+const RANK = { bad: 4, wait: 3, made: 2, action: 2, none: 0 };
+const VOICE_SAYS = {
+    new: ['wait', (v) => `Waiting for Gemini to read it${v.tries ? ` (tried ${v.tries} times)` : ''}`],
+    waiting: ['wait', () => 'Read, but no name in it: reply to it with @name'],
+    other: ['none', () => 'Read: no work in it, so no task'],
+    failed: ['bad', () => 'Gemini could not read it. Type the work as text'],
+    done: ['none', () => 'Read, no task'],
+};
+
+// { kind, text, said, refs }: kind made, action, wait, bad or none. said: the
+// message (a voice message: its words). refs: task IDs that an S or C was for.
+function messageResult(m, voice, made) {
+    let said = m.body || '';
+    if (m.kind === 'voice') {
+        try {
+            said = JSON.parse(voice?.answer || '{}').transcript || '';
+        } catch {
+            said = '';
+        }
+        said = said || '(not read yet)';
+    }
+    if (said.length > 300) said = `${said.slice(0, 300)}…`;
+    const lines = (() => {
+        try {
+            return JSON.parse(m.notes || '[]');
+        } catch {
+            return [];
+        }
+    })().filter((line) => !/^\[Todoist\]/.test(line));
+    const found = lines.map((line) => {
+        for (const [pattern, words, kind] of SAYINGS) {
+            const x = pattern.exec(line);
+            if (x) return { kind, text: words(x), ref: /^Task (\d+)|for (\d+) |task (\d+) by/.exec(words(x)) };
+        }
+        return { kind: 'none', text: line.replace(/^\[[^\]]*\]\s*/, '').slice(0, 160) };
+    });
+    const refs = found.map((f) => f.ref && Number(f.ref[1] || f.ref[2] || f.ref[3])).filter(Boolean);
+    if (made.length) return { kind: 'made', said, refs, text: made.length === 1 ? 'Task made:' : `${made.length} tasks made:` };
+    if (m.kind === 'voice' && VOICE_SAYS[voice?.status] && !found.some((f) => f.kind === 'action')) {
+        const [kind, words] = VOICE_SAYS[voice.status];
+        return { kind, said, refs, text: words(voice) };
+    }
+    if (found.length === 0) return { kind: 'none', said, refs, text: m.kind === 'voice' ? 'Voice message' : 'No task (talk, a photo or a reply)' };
+    const worst = Math.max(...found.map((f) => RANK[f.kind]));
+    const kind = found.find((f) => RANK[f.kind] === worst).kind;
+    return { kind, said, refs, text: [...new Set(found.filter((f) => f.kind === kind).map((f) => f.text))].join(' · ') };
+}
 const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
 
 const workView = (work) => html`<ul class="facts">
@@ -135,7 +205,7 @@ const markForm = (person, week, old, title) => html`<form class="mark" method="p
 // for the person who finished it, see credit.js), readAreas() the machines with
 // their Todoist section.
 // photo: { groupId, groupIds, times } of the pending work photo, or null.
-function createMarksServer({ team, marks, readTasks: readRows, readAreas = () => [], photo = null, now = () => new Date() }) {
+function createMarksServer({ team, marks, readTasks: readRows, readAreas = () => [], readMessages = () => ({ messages: [], voices: [] }), photo = null, now = () => new Date() }) {
     const files = { ...look.publicFiles(), [STYLE_FILE]: { type: 'text/css; charset=utf-8', body: look.STYLE, keep: true } };
     for (const file of Object.values(files)) {
         if (/css|manifest/.test(file.type)) file.gzip = zlib.gzipSync(file.body);
@@ -283,6 +353,7 @@ ${people.length < 2 ? '' : html`<section><div class="title"><h2>Team</h2></div><
             marks: withTl.length ? `${given} of ${withTl.length} TL marks given this week`
                 : team.get(user).tl ? (mine[week]?.TM ? `My mark this week: ${mine[week].TM.mark}` : 'Give your mark for this week') : 'Weekly marks from 1 to 10',
             pending: 'Share the list on WhatsApp',
+            whatsapp: 'Each group message and what the bot did',
             history: Object.keys(mine).length ? `Weeks with marks: ${Object.keys(mine).length}` : 'No marks yet',
         };
         const badge = { pending: pending ? html`<span class="badge">${pending}</span>` : '' };
@@ -294,7 +365,7 @@ ${people.length < 2 ? '' : html`<section><div class="title"><h2>Team</h2></div><
         return view(html`<div class="head"><h1>More</h1></div>
 <section class="hero profile"><span class="who-am-i">${avatar(user, 'big')}<span><strong>${user}</strong>${roleName(opts)}</span></span>
 <ul><li><b>${own.open}</b>Open</li><li><b>${own.overdue}</b>Overdue</li><li><b>${own.doneWeek}</b>Completed this week</li></ul></section>
-${group('Work', ['pending', 'photo'])}${group('Performance', ['marks', 'history'])}
+${group('Work', ['whatsapp', 'pending', 'photo'])}${group('Performance', ['marks', 'history'])}
 <div class="install"><div class="title"><h2>App</h2></div><div class="list"><details><summary class="row"><span class="sign phone">${icon('phone')}</span><div>Put the app on my phone<small>iPhone and Android</small></div></summary>
 <div class="inside"><h3>iPhone</h3><ol class="steps"><li>Open this page in <b>Safari</b></li><li>Press <b>Share</b></li><li>Press <b>Add to Home Screen</b></li></ol>
 <h3>Android</h3><ol class="steps"><li>Open this page in <b>Chrome</b></li><li>Press the <b>three dots</b></li><li>Press <b>Install app</b> or <b>Add to Home screen</b></li></ol>
@@ -525,6 +596,43 @@ ${photo ? html`<section class="card photo-next"><span class="sign photo">${icon(
 <p class="soft small foot">This page only shows the photo. The bot sends it at the time above.</p>`, user, { active: 'photo', title: 'Pending photo', refresh: 60, back: MORE });
     }
 
+    // Every group message and what the bot did with it: a task, S or C, waiting for
+    // Gemini, or why nothing happened. For the TL, the MD and the Admin.
+    function whatsappPage(user, params) {
+        if (!seesAll(user) && membersOf(user).length === 0) return null;
+        const at = now();
+        const day = ['today', 'yesterday', 'week'].includes(params.get('day')) ? params.get('day') : 'today';
+        const show = params.get('show') === 'look' ? 'look' : 'all';
+        const today = toIsoDate(at);
+        const yesterday = addDays(today, -1);
+        const from = day === 'week' ? addDays(today, -6) : day === 'yesterday' ? yesterday : today;
+        const to = day === 'yesterday' ? yesterday : today;
+        const { messages, voices } = readMessages();
+        const tasks = readRows();
+        const rows = messages
+            .filter((m) => { const d = toIsoDate(new Date(m.sent_at)); return d >= from && d <= to; })
+            .map((m) => {
+                const voice = m.kind === 'voice' ? voices.find((v) => v.group_id === m.group_id && v.wa_msg_id === m.wa_msg_id) : null;
+                const made = tasks.filter((t) => t.group_id === m.group_id && (t.wa_msg_id === m.wa_msg_id || String(t.wa_msg_id || '').startsWith(`${m.wa_msg_id}#`)));
+                const result = messageResult(m, voice, made);
+                return { m, voice, ...result, made: [...made, ...tasks.filter((t) => result.refs.includes(t.id) && !made.includes(t))] };
+            });
+        const look = rows.filter((r) => r.kind === 'bad' || r.kind === 'wait');
+        const shown = show === 'look' ? look : rows;
+        const link = (p) => `/whatsapp?${new URLSearchParams({ day, show, ...p })}`;
+        const days = { today: 'Today', yesterday: 'Yesterday', week: 'Last 7 days' };
+        const made = rows.filter((r) => r.kind === 'made').length;
+        return view(html`<div class="head"><h1>WhatsApp</h1></div>
+<nav class="chips" aria-label="Day">${Object.entries(days).map(([key, name]) => html`<a href="${link({ day: key })}" ${current(key === day)}>${name}</a>`)}</nav>
+<div class="tiles three">${html`<a class="tile" href="${link({ show: 'all' })}"><b>${rows.length}</b>Messages</a><a class="tile ok" href="${link({ show: 'all' })}"><b>${made}</b>Made a task</a><a class="tile ${look.length ? 'alert' : ''}" href="${link({ show: 'look' })}"><b>${look.length}</b>Need a look</a>`}</div>
+<nav class="chips" aria-label="Show">${html`<a href="${link({ show: 'all' })}" ${current(show === 'all')}>All</a><a href="${link({ show: 'look' })}" ${current(show === 'look')}>Need a look</a>`}</nav>
+${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look' ? 'Nothing needs a look.' : 'No messages in the groups.'}</div>`
+        : html`<ul class="msgs">${shown.map((r) => html`<li class="msg k-${r.kind}"><div class="from"><b>${r.m.sender || 'Unknown'}</b><span>${r.m.group_name ? `${r.m.group_name} · ` : ''}${clock(r.m.sent_at)}</span></div>
+<p class="said">${r.m.kind === 'voice' ? html`<span class="tag">Voice</span> ` : ''}${r.said}</p>
+<p class="did"><i></i><span>${r.text}${r.made.map((t) => html` <a class="pill ${t.status === 'completed' ? 'done' : t.status === 'cancelled' ? '' : t.started_at ? 'started' : 'open'}" href="/task?id=${t.id}">${taskNo(t.id)}${t.status === 'completed' ? ' completed' : t.status === 'cancelled' ? ' deleted' : t.started_at ? ' started' : ''}</a>`)}</span></p></li>`)}</ul>`}
+<p class="soft small foot">Messages are kept from the day this page was added. A voice message shows its words when Gemini has read it.</p>`, user, { active: 'whatsapp', title: 'WhatsApp', refresh: 60, back: MORE });
+    }
+
     // Back from a task goes to the list it was opened from, with its filter.
     function cameFrom(req) {
         const from = URL.canParse(req.headers.referer || '') ? new URL(req.headers.referer) : null;
@@ -605,7 +713,7 @@ ${photo ? html`<section class="card photo-next"><span class="sign photo">${icon(
         }
         if (req.method === 'GET') {
             if (url.pathname === '/dashboard') return go('/'); // the old address
-            const pages = ['/', '/marks', '/more', '/history', '/pending', '/tasks', '/task', '/machines', '/charts', '/photo'];
+            const pages = ['/', '/marks', '/more', '/history', '/pending', '/tasks', '/task', '/machines', '/charts', '/photo', '/whatsapp'];
             if (!pages.includes(url.pathname)) return send(404, plainPage('Page not found'));
             if (!user) return send(200, loginPage());
             if (url.pathname === '/') return send(200, homePage(user));
@@ -615,6 +723,10 @@ ${photo ? html`<section class="card photo-next"><span class="sign photo">${icon(
             if (url.pathname === '/machines') return send(200, machinesPage(user));
             if (url.pathname === '/charts') return send(200, reportsPage(user, url.searchParams.get('days')));
             if (url.pathname === '/photo') return send(200, photoPage(user));
+            if (url.pathname === '/whatsapp') {
+                const chat = whatsappPage(user, url.searchParams);
+                return chat ? send(200, chat) : send(403, view('Only a TL can open this page.', user));
+            }
             if (url.pathname === '/task') {
                 const one = taskPage(user, url.searchParams.get('id'), cameFrom(req));
                 return one ? send(200, one) : send(404, view('Task not found.', user));

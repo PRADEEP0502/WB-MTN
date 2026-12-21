@@ -82,6 +82,20 @@ CREATE TABLE IF NOT EXISTS voice (
     done_by    TEXT,
     PRIMARY KEY (group_id, wa_msg_id)
 );
+-- Every group message, for the app's WhatsApp page. notes: what the bot did with it
+-- (a JSON list of its log lines). Kept for MESSAGE_DAYS days.
+CREATE TABLE IF NOT EXISTS messages (
+    group_id   TEXT NOT NULL,
+    wa_msg_id  TEXT NOT NULL,
+    group_name TEXT,
+    sent_at    TEXT NOT NULL,
+    sender     TEXT,
+    kind       TEXT NOT NULL,
+    body       TEXT,
+    notes      TEXT,
+    PRIMARY KEY (group_id, wa_msg_id)
+);
+CREATE INDEX IF NOT EXISTS messages_sent ON messages (sent_at);
 CREATE TABLE IF NOT EXISTS area_list (
     id   INTEGER PRIMARY KEY CHECK (id = 1),
     json TEXT NOT NULL
