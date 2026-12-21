@@ -4,6 +4,8 @@
 // page that a phone can add to the home screen. It has no JavaScript.
 
 const http = require('http');
+const zlib = require('zlib');
+const crypto = require('crypto');
 const { formatDuration, toIsoDate, toShortDate, taskMs, taskNo } = require('./parse');
 const { buildPendingText, priorityOf, byPriority } = require('./list');
 const { weekWork, openWeeks, addDays, MAX_MARK } = require('./marks');
@@ -34,7 +36,8 @@ const render = (value) =>
 const html = (parts, ...values) =>
     new Html(parts.reduce((out, part, i) => out + render(values[i - 1]) + part));
 
-const STYLE = new Html(look.STYLE);
+// The style is a file, so the phone keeps it and each page is small.
+const STYLE_FILE = `/app/style-${crypto.createHash('sha256').update(look.STYLE).digest('hex').slice(0, 10)}.css`;
 const icon = (name) => new Html(`<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${look.ICONS[name]}</svg>`);
 const BRAND = html`<img src="/app/mark.png" alt="" width="34" height="34">${look.APP_NAME}`;
 const current = (yes) => (yes ? new Html('aria-current="page"') : '');
@@ -78,7 +81,7 @@ const page = (body, user, opts = {}) => {
 <meta name="theme-color" content="${look.BACKGROUND}"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="${look.APP_NAME}"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="format-detection" content="telephone=no">
 ${opts.refresh ? html`<meta http-equiv="refresh" content="${opts.refresh}">` : ''}
-<style>${STYLE}</style></head><body>`;
+<link rel="stylesheet" href="${STYLE_FILE}"></head><body>`;
     if (!user) return html`${head}${body}</body></html>`;
     const { back } = opts;
     const bar = back
@@ -133,7 +136,10 @@ const markForm = (person, week, old, title) => html`<form class="mark" method="p
 // their Todoist section.
 // photo: { groupId, groupIds, times } of the pending work photo, or null.
 function createMarksServer({ team, marks, readTasks: readRows, readAreas = () => [], photo = null, now = () => new Date() }) {
-    const files = look.publicFiles();
+    const files = { ...look.publicFiles(), [STYLE_FILE]: { type: 'text/css; charset=utf-8', body: look.STYLE, keep: true } };
+    for (const file of Object.values(files)) {
+        if (/css|manifest/.test(file.type)) file.gzip = zlib.gzipSync(file.body);
+    }
     const failures = new Map(); // name -> { count, until }
     let failuresAll = { count: 0, until: 0 };
     const tidyName = (text) => String(text).trim().replace(/\s+/g, ' ').toLowerCase();
@@ -539,19 +545,31 @@ ${photo ? html`<section class="card photo-next"><span class="sign photo">${icon(
     async function answer(req, res) {
         const url = new URL(req.url, 'http://localhost');
         const file = req.method === 'GET' && files[url.pathname];
+        const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
         if (file) {
-            res.writeHead(200, { 'Content-Type': file.type, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
-            return res.end(file.body);
+            const zipped = gzip && file.gzip;
+            res.writeHead(200, {
+                'Content-Type': file.type,
+                // The style file has a new name when it changes, so it is kept for a year.
+                'Cache-Control': file.keep ? 'public, max-age=31536000, immutable' : 'public, max-age=604800',
+                'X-Content-Type-Options': 'nosniff',
+                Vary: 'Accept-Encoding',
+                ...(zipped && { 'Content-Encoding': 'gzip' }),
+            });
+            return res.end(zipped || file.body);
         }
         const send = (status, body) => {
             res.writeHead(status, {
                 'Content-Type': 'text/html; charset=utf-8',
-                'Cache-Control': 'no-store',
+                // no-cache, not no-store: the Back button then shows the page at once.
+                'Cache-Control': 'private, no-cache',
+                Vary: 'Accept-Encoding, Cookie',
+                ...(gzip && { 'Content-Encoding': 'gzip' }),
                 'X-Frame-Options': 'DENY',
                 'X-Content-Type-Options': 'nosniff',
-                'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'",
+                'Content-Security-Policy': "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'",
             });
-            res.end(String(body));
+            res.end(gzip ? zlib.gzipSync(String(body)) : String(body));
         };
         const go = (to, cookie) => {
             res.writeHead(303, { Location: to, ...(cookie && { 'Set-Cookie': cookie }) });

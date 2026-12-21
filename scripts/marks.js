@@ -4,7 +4,8 @@
 
 const os = require('os');
 const { loadGroupIds, loadPendingPhoto } = require('../src/config'); // also reads .env
-const { openDb, readAreas } = require('../src/db');
+const fs = require('fs');
+const { DB_FILE, openDb, readAreas } = require('../src/db');
 const { loadTeam, openMarks } = require('../src/marks');
 const { createMarksServer } = require('../src/marks-web');
 
@@ -21,12 +22,33 @@ function read(what) {
         db.close();
     }
 }
-const readTasks = () => read((db) => db.prepare('SELECT * FROM tasks ORDER BY assigned_at').all());
+// Opening the file takes about 0.2 seconds, so the rows are kept until the bot
+// changes the file.
+function cached(what) {
+    let stamp = '';
+    let rows;
+    return () => {
+        let now = '';
+        try {
+            const s = fs.statSync(DB_FILE);
+            now = `${s.mtimeMs}:${s.size}`;
+        } catch {
+            // no file yet: openDb makes it
+        }
+        if (!now || now !== stamp) {
+            rows = read(what);
+            stamp = now;
+        }
+        return rows;
+    };
+}
+const readTasks = cached((db) => db.prepare('SELECT * FROM tasks ORDER BY assigned_at').all());
+const readAreaList = cached(readAreas);
 
 try {
     const team = loadTeam();
     const photo = process.env.WA_GROUP_IDS ? loadPendingPhoto(loadGroupIds()) : null;
-    const server = createMarksServer({ team, marks: openMarks(team), readTasks, readAreas: () => read(readAreas), photo });
+    const server = createMarksServer({ team, marks: openMarks(team), readTasks, readAreas: readAreaList, photo });
     server.on('error', (error) => {
         const inUse = error.code === 'EADDRINUSE';
         console.error('Error:', inUse ? `Port ${PORT} is in use. Is the page already open?` : error.message);

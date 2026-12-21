@@ -138,4 +138,4 @@ const saveAreas = (db, areas) =>
         .run(JSON.stringify(areas.map(({ name, section }) => ({ name, section }))));
 const readAreas = (db) => JSON.parse(db.prepare('SELECT json FROM area_list WHERE id = 1').get()?.json || '[]');
 
-module.exports = { openDb, removeStaleLock, saveAreas, readAreas };
+module.exports = { DB_FILE, openDb, removeStaleLock, saveAreas, readAreas };
