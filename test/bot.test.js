@@ -688,6 +688,14 @@ test('a reply with only "s" starts the task, only "c" (or the older "d") complet
     await tracker.handle(msg('m11', 's', 9, 'm9'));
     await tracker.handle(msg('m12', 'd', 10, 'm9'));
     assert.deepEqual([row(2).status, row(3).status, row(4).status], ['completed', 'pending', 'completed']);
+
+    // A reply to a message the bot does not know, with the text of one open task
+    // (given in Todoist, also written in the group): that task.
+    db.prepare("INSERT INTO tasks (wa_msg_id, group_id, assignee, task_text, assigned_at, due_date) VALUES ('todoist:9', 'g', 'VT', 'Felt gap setting check on compacting', '2026-12-08T09:00:00Z', '2026-12-09')").run();
+    await tracker.handle({ ...msg('m13', 's', 11, 'other'), quotedText: 'Pls do Felt gap setting check on compacting today' });
+    assert.ok(row(5).started_by);
+    await tracker.handle({ ...msg('m14', 's', 11, 'other2'), quotedText: 'check' }); // too short: nothing
+    assert.equal(row(3).started_by, null);
 });
 
 test('a task is assigned to the person who must do it, if their Todoist login is known', async () => {

@@ -78,6 +78,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         setStartNoted: db.prepare("UPDATE tasks SET started_noted = '1' WHERE id = ?"),
         complete: db.prepare(`UPDATE tasks SET status = 'completed', completed_at = ?, completed_by = ?
             WHERE id = ? AND status = 'pending'`),
+        allPending: db.prepare("SELECT * FROM tasks WHERE status = 'pending' ORDER BY id"),
         openInTodoist: db.prepare(`SELECT * FROM tasks
             WHERE status = 'pending' AND todoist_task_id IS NOT NULL`),
         cancel: db.prepare(`UPDATE tasks SET status = 'cancelled'
@@ -282,13 +283,32 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         }
     }
 
+// The one open task whose text is in the answered message (or the other way
+    // round), for tasks given in Todoist that are also written in the group.
+    function taskInText(text) {
+        const wanted = normalize(String(text || ''));
+        if (wanted.length < 12) return null;
+        const found = sql.allPending.all().filter((t) => {
+            const own = normalize(t.task_text);
+            return own.length >= 12 && (wanted.includes(own) || own.includes(wanted));
+        });
+        return found.length === 1 ? found[0] : null;
+    }
+
     // A reply with only "s" or "c" to a task message. True if it was one.
     function useReplyCode(message, at) {
         const kind = message.quotedId && parseReplyCode(message.body);
         if (!kind) return false;
         const { rootId, target } = resolveReply(message.groupId, message.quotedId);
         if (!target) {
-            log(`[Reply] "${message.body.trim()}" from ${message.sender} is not a reply to a known task`);
+            const task = taskInText(message.quotedText);
+            if (task) {
+                log(`[Reply] "${message.body.trim()}" from ${message.sender} answers a message with the text of task ${taskNo(task.id)}`);
+                startOrFinish(task, kind, message, at);
+                return true;
+            }
+            const about = message.quotedText ? ` (it answers: "${message.quotedText.replace(/\s+/g, ' ').slice(0, 80)}")` : '';
+            log(`[Reply] "${message.body.trim()}" from ${message.sender} is not a reply to a known task${about}. Send ID + s, for example 07s`);
             return true;
         }
         sql.addLink.run(message.groupId, message.id, rootId);

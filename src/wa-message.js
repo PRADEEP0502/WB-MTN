@@ -17,6 +17,14 @@ async function readMentions(client, msg) {
     }));
 }
 
+// The text of the message that was answered (a photo or voice: its kind), for the log
+// and to find a task that was given in Todoist and also written in the group.
+function readQuotedText(msg) {
+    const quoted = msg.hasQuotedMsg ? msg.rawData?.quotedMsg : null;
+    if (!quoted) return null;
+    return String(quoted.body && quoted.type === 'chat' ? quoted.body : quoted.caption || `(${quoted.type || 'message'})`).slice(0, 500);
+}
+
 async function readQuotedId(msg) {
     if (!msg.hasQuotedMsg) return null;
     return msg.rawData?.quotedStanzaID || (await msg.getQuotedMessage())?.id?.id || null;
@@ -59,6 +67,7 @@ async function toPlainMessage(client, msg, people, names) {
         voiceId: isVoice(msg) ? asText(msg.id) : null,
         ...(await readSender(client, msg, people, names)),
         quotedId: await readQuotedId(msg),
+        quotedText: readQuotedText(msg),
         mentions: await readMentions(client, msg),
     };
 }
