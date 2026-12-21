@@ -94,9 +94,21 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             WHERE status = 'pending' AND todoist_task_id IS NOT NULL`),
         cancel: db.prepare(`UPDATE tasks SET status = 'cancelled'
             WHERE id = ? AND status = 'pending'`),
-        unsynced: db.prepare(`SELECT * FROM tasks WHERE todoist_task_id IS NULL
+        unsynced: db.prepare(`SELECT * FROM tasks WHERE (todoist_task_id IS NULL AND status != 'cancelled')
             OR (status = 'completed' AND todoist_closed = 0) ORDER BY id`),
         setTodoistId: db.prepare('UPDATE tasks SET todoist_task_id = ? WHERE id = ?'),
+        // A task made at once for a voice message that Gemini could not read yet
+        // (voice_wait). When it is read, its text is changed (todoist_rename '1'),
+        // or it is removed if there is no work in it (todoist_rename 'drop').
+        markWaitTask: db.prepare(`UPDATE tasks SET voice_wait = '1'
+            WHERE group_id = ? AND wa_msg_id = ? AND assignee = ?`),
+        waitTaskOf: db.prepare("SELECT * FROM tasks WHERE group_id = ? AND wa_msg_id = ? AND voice_wait = '1'"),
+        fillWaitTask: db.prepare(`UPDATE tasks SET task_text = ?, assignee = ?, due_date = ?,
+            voice_wait = NULL, todoist_rename = '1' WHERE id = ?`),
+        dropWaitTask: db.prepare(`UPDATE tasks SET status = 'cancelled', voice_wait = NULL,
+            todoist_rename = 'drop' WHERE id = ?`),
+        renames: db.prepare('SELECT * FROM tasks WHERE todoist_rename IS NOT NULL AND todoist_task_id IS NOT NULL ORDER BY id'),
+        doneRename: db.prepare('UPDATE tasks SET todoist_rename = NULL WHERE id = ?'),
         setMachine: db.prepare('UPDATE tasks SET machine = ? WHERE group_id = ? AND wa_msg_id = ?'),
         setArea: db.prepare(`UPDATE tasks SET area = ?
             WHERE group_id = ? AND wa_msg_id = ? AND area IS NULL`),
@@ -131,18 +143,40 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             ON CONFLICT (group_id) DO UPDATE SET timestamp = MAX(timestamp, excluded.timestamp)`),
     };
 
+    // The machine header task it goes under, and its Todoist title.
+    function placeOf(task) {
+        const list = areas();
+        const area = (task.area && areaByName(task.area, list)) || findArea(task.task_text, list);
+        // The machine as said ("S3"), else the short name of the place ("6T").
+        const machine = task.machine || (area ? shortAreaName(area.name) : '');
+        return { area, title: buildTitle(new Date(task.assigned_at), task.task_text, machine, task.id) };
+    }
+
+    // A voice task that was read after it was made: its new text, or removed.
+    async function renameTask(task) {
+        const id = task.todoist_task_id;
+        if (task.todoist_rename === 'drop') {
+            try {
+                await todoist.deleteTask(id);
+            } catch (error) {
+                if (error.status !== 404) throw error;
+            }
+            log(`[Todoist] Removed ${taskNo(task.id)}: no work in the voice message`);
+        } else {
+            const { title } = placeOf(task);
+            await todoist.updateTask(id, { title, dueDate: task.due_date, responsibleUid: assigneeId(task.assignee) });
+            log(`[Todoist] Changed ${taskNo(task.id)} to the words of the voice message: ${title}`);
+        }
+        sql.doneRename.run(task.id);
+    }
+
     async function syncTask(task) {
         let taskId = task.todoist_task_id;
         if (!taskId) {
             const person = people.find((p) => p.name === task.assignee);
             if (!person) throw new Error(`"${task.assignee}" is no longer in config.json`);
             const voice = sql.voice.get(task.group_id, task.wa_msg_id.split('#')[0]);
-            // A task for a machine goes under that machine's header task.
-            const list = areas();
-            const area = (task.area && areaByName(task.area, list)) || findArea(task.task_text, list);
-            // The machine as said ("S3"), else the short name of the place ("6T").
-            const machine = task.machine || (area ? shortAreaName(area.name) : '');
-            const title = buildTitle(new Date(task.assigned_at), task.task_text, machine, task.id);
+            const { area, title } = placeOf(task);
             const details = {
                 title,
                 // Who gave the work (text or voice message).
@@ -186,6 +220,13 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
     // Sends everything that Todoist does not have yet. Failed items stay in
     // SQLite and are tried again on the next call.
     async function sync() {
+        for (const task of sql.renames.all()) {
+            try {
+                await renameTask(task);
+            } catch (error) {
+                log(`[Todoist] Failed, will retry: ${task.task_text} - ${error.message}`);
+            }
+        }
         for (const task of sql.unsynced.all()) {
             try {
                 await syncTask(task);
@@ -245,6 +286,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             const priority = t.priority > 1 ? 5 - t.priority : null;
             const known = sql.byTodoistId.get(String(t.id));
             if (known) {
+                if (known.todoist_rename) continue; // our new text is not in Todoist yet
                 // The text of a WhatsApp task stays as it was written in the group.
                 const newText = known.wa_msg_id.startsWith('todoist:') ? text : known.task_text;
                 const newDue = target || known.due_date;
@@ -428,9 +470,11 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         const voice = sql.voice.get(groupId, messageId);
         const { transcript, tasks } = JSON.parse(voice.answer);
         const replyNames = voice.assign_to ? JSON.parse(voice.assign_to) : [];
+        // The task made before it was read, if Gemini was busy then.
+        const waitTask = sql.waitTaskOf.get(groupId, messageId);
         // The bot found no task, but a person replied with "@name" or started it
         // with "s", so it is one.
-        if (tasks.length === 0 && (replyNames.length > 0 || voice.start_at) && transcript) {
+        if (tasks.length === 0 && (replyNames.length > 0 || voice.start_at || waitTask?.started_at) && transcript) {
             tasks.push({ people: [], text: transcript, dueDate: null });
         }
 
@@ -446,9 +490,14 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
                 const heard = task.heardName ? ` (heard "${task.heardName}")` : '';
                 log(`[Voice] Who is this for?${heard} Reply to it with @name: ${task.text}`);
             }
-            for (const name of names) {
-                sql.insert.run(placeId(messageId, i), groupId, name, task.text, voice.sent_at, dueDate, voice.sender);
-            }
+            names.forEach((name, k) => {
+                if (i === 0 && k === 0 && waitTask) {
+                    sql.fillWaitTask.run(task.text, name, dueDate, waitTask.id);
+                    log(`[Voice] ${taskNo(waitTask.id)} is read now: ${task.text}`);
+                } else {
+                    sql.insert.run(placeId(messageId, i), groupId, name, task.text, voice.sent_at, dueDate, voice.sender);
+                }
+            });
             if (task.area) sql.setArea.run(task.area, groupId, placeId(messageId, i));
             if (task.machine) sql.setMachine.run(task.machine, groupId, placeId(messageId, i));
         });
@@ -460,9 +509,26 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
                 sql.complete.run(voice.done_at, voice.done_by, task.id);
             }
         }
+        if (tasks.length === 0 && waitTask) {
+            sql.dropWaitTask.run(waitTask.id);
+            log(`[Voice] ${taskNo(waitTask.id)} is removed: no work in the voice message`);
+        }
         const status = waiting ? 'waiting' : tasks.length > 0 ? 'done' : 'other';
         sql.voiceStatus.run(status, groupId, messageId);
         if (status === 'other') log(`[Voice] No task in it: "${transcript.slice(0, 80)}"`);
+    }
+
+    // Gemini cannot read a voice message now: its task is made at once for
+    // DEFAULT_PERSON, so it is seen live and S / C work. Its words come later.
+    function makeWaitTask(voice) {
+        const { group_id: groupId, wa_msg_id: messageId } = voice;
+        if (!defaultPerson || tasksOf(groupId, messageId).length > 0) return;
+        if (resolveReply(groupId, voice.quoted_id).target) return; // a reply to a task is no new task
+        const text = `Voice message from ${voice.sender}, not read yet`;
+        sql.insert.run(messageId, groupId, defaultPerson, text, voice.sent_at, nextDay(new Date(voice.sent_at)), voice.sender);
+        sql.markWaitTask.run(groupId, messageId, defaultPerson);
+        const task = sql.waitTaskOf.get(groupId, messageId);
+        if (task) log(`[Voice] Gemini is busy, so task ${taskNo(task.id)} is made now. Its words come when Gemini reads it.`);
     }
 
     async function analyzeVoice(voice) {
@@ -486,6 +552,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             const wait = (error.status === 503 ? Math.min(2 * 2 ** voice.tries, 10) : Math.min(5 * 2 ** voice.tries, 30)) * MINUTE;
             sql.voiceRetry.run(Date.now() + wait, groupId, messageId);
             log(`[Voice] Failed, will retry: ${error.message}`);
+            makeWaitTask(voice);
             return;
         }
         sql.voiceAnswer.run(JSON.stringify(answer), groupId, messageId);

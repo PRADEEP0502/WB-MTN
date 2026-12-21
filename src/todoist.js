@@ -62,6 +62,13 @@ function createTodoist(token) {
         getTask: (taskId) => request('GET', `/tasks/${encodeURIComponent(taskId)}`),
         addComment: (taskId, content) => request('POST', '/comments', { task_id: taskId, content }),
         closeTask: (taskId) => request('POST', `/tasks/${encodeURIComponent(taskId)}/close`),
+        updateTask: (taskId, { title, dueDate, responsibleUid }) =>
+            request('POST', `/tasks/${encodeURIComponent(taskId)}`, {
+                content: title,
+                due_date: dueDate,
+                ...(responsibleUid && { assignee_id: responsibleUid }),
+            }),
+        deleteTask: (taskId) => request('DELETE', `/tasks/${encodeURIComponent(taskId)}`),
     };
 }
 

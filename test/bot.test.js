@@ -847,3 +847,62 @@ test('voice: "s" to a voice message with no task found makes it a task', async (
     await tracker.retryVoice();
     assert.equal(rows().length, 3);
 });
+
+test('voice: Gemini busy makes the task at once, its words come later', async () => {
+    const db = openDb(':memory:');
+    const calls = [];
+    let next = 0;
+    const todoist = {
+        createTask: async (d) => { calls.push(['create', d.title]); return { id: `T${++next}` }; },
+        updateTask: async (id, d) => { calls.push(['update', id, d.title]); },
+        deleteTask: async (id) => { calls.push(['delete', id]); },
+        addComment: async () => {},
+        closeTask: async () => {},
+    };
+    const answers = { v1: new Error('busy'), v2: new Error('busy'), v3: new Error('busy'), v4: new Error('busy') };
+    const readVoice = async (voiceId) => {
+        const id = voiceId.replace('full-', '');
+        if (answers[id] instanceof Error) throw Object.assign(answers[id], { status: 503 });
+        return { transcript: `words ${id}`, completed: false, tasks: [], ...answers[id] };
+    };
+    const tracker = createTracker({ db, todoist, people, defaultPerson: 'VT', readVoice, log: () => {} });
+    const now = Math.floor(Date.now() / 1000);
+    const text = (id, body, quotedId, s) => ({ id, groupId: 'g', body, quotedId, sender: 'Srini', timestamp: now + s, mentions: [] });
+    const voice = (id, s, quotedId = null) => ({ ...text(id, '', quotedId, s), voiceId: `full-${id}` });
+    const rows = () => db.prepare('SELECT id, assignee, task_text, status, started_by FROM tasks ORDER BY id').all().map(Object.values);
+
+    // Busy: the task is there at once, in Todoist too, and "s" starts it.
+    await tracker.handle(voice('v1', 0));
+    assert.deepEqual(rows(), [[1, 'VT', 'Voice message from Srini, not read yet', 'pending', null]]);
+    assert.match(calls[0][1], /^01, .*Voice message from Srini, not read yet/);
+    await tracker.handle(text('m1', 's', 'v1', 60));
+    assert.equal(rows()[0][4], 'Srini');
+
+    // Read later: the same task gets the words and the person, also in Todoist.
+    answers.v1 = { tasks: [job('fix pump', ['RK'])] };
+    await tracker.retryVoice({ now: true });
+    assert.deepEqual(rows()[0], [1, 'RK', 'fix pump', 'pending', 'Srini']);
+    assert.deepEqual(calls.at(-1).slice(0, 2), ['update', 'T1']);
+    assert.match(calls.at(-1)[2], /^01, .*fix pump/);
+
+    // No work in it and nobody started it: removed, also in Todoist.
+    await tracker.handle(voice('v2', 120));
+    answers.v2 = { tasks: [] };
+    await tracker.retryVoice({ now: true });
+    assert.equal(rows()[1][3], 'cancelled');
+    assert.deepEqual(calls.at(-1), ['delete', 'T2']);
+
+    // No work found, but somebody sent "s": it stays, with the words.
+    await tracker.handle(voice('v3', 180));
+    await tracker.handle(text('m3', 's', 'v3', 190));
+    answers.v3 = { tasks: [] };
+    await tracker.retryVoice({ now: true });
+    assert.deepEqual(rows()[2], [3, 'VT', 'words v3', 'pending', 'Srini']);
+
+    // A voice reply to a task is never a new task.
+    await tracker.handle(voice('v4', 240, 'v1'));
+    assert.equal(rows().length, 3);
+    const created = calls.filter((c) => c[0] === 'create').length;
+    await tracker.sync();
+    assert.equal(calls.filter((c) => c[0] === 'create').length, created); // nothing more to send
+});
