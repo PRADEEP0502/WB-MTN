@@ -119,6 +119,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             WHERE group_id = ? AND wa_msg_id = ?`),
         voiceAssign: db.prepare(`UPDATE voice SET assign_to = ?, assign_due = ?
             WHERE group_id = ? AND wa_msg_id = ? AND assign_to IS NULL`),
+        // Voice messages with no task in them that somebody started with "s".
+        otherStarted: db.prepare("SELECT * FROM voice WHERE status = 'other' AND start_at IS NOT NULL"),
         voiceStart: db.prepare(`UPDATE voice SET start_at = ?, start_by = ?
             WHERE group_id = ? AND wa_msg_id = ? AND start_at IS NULL`),
         voiceDone: db.prepare(`UPDATE voice SET done_at = ?, done_by = ?
@@ -329,6 +331,14 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         if (!kind) return false;
         const { rootId, target } = resolveReply(message.groupId, message.quotedId);
         if (!target) {
+            // "s" to a voice message in which Gemini found no task: it is work.
+            const voice = message.quotedId && sql.voice.get(message.groupId, message.quotedId);
+            if (kind === 'start' && voice?.status === 'other' && JSON.parse(voice.answer || '{}').transcript) {
+                sql.voiceStart.run(at.toISOString(), message.sender, voice.group_id, voice.wa_msg_id);
+                log(`[Reply] "s" from ${message.sender} to a voice message with no task found in it: it is made a task`);
+                makeVoiceTasks(voice.group_id, voice.wa_msg_id);
+                return true;
+            }
             const task = taskInText(message.quotedText);
             if (task) {
                 log(`[Reply] "${message.body.trim()}" from ${message.sender} answers a message with the text of task ${taskNo(task.id)}`);
@@ -418,8 +428,9 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         const voice = sql.voice.get(groupId, messageId);
         const { transcript, tasks } = JSON.parse(voice.answer);
         const replyNames = voice.assign_to ? JSON.parse(voice.assign_to) : [];
-        // The bot found no task, but a person replied with "@name", so it is one.
-        if (tasks.length === 0 && replyNames.length > 0 && transcript) {
+        // The bot found no task, but a person replied with "@name" or started it
+        // with "s", so it is one.
+        if (tasks.length === 0 && (replyNames.length > 0 || voice.start_at) && transcript) {
             tasks.push({ people: [], text: transcript, dueDate: null });
         }
 
@@ -503,6 +514,10 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         if (!readVoice) return;
         for (const voice of sql.newVoice.all(now ? Number.MAX_SAFE_INTEGER : Date.now())) {
             await analyzeVoice(voice);
+        }
+        // "s" that was kept for a voice message in which no task was found then.
+        for (const voice of sql.otherStarted.all()) {
+            if (JSON.parse(voice.answer || '{}').transcript) makeVoiceTasks(voice.group_id, voice.wa_msg_id);
         }
         // Voice messages that waited for a name before DEFAULT_PERSON was set.
         if (defaultPerson) {

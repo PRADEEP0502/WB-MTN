@@ -808,3 +808,42 @@ test('every group message is kept with what the bot did', async () => {
     assert.match(JSON.parse(rows[1].notes)[0], /^\[ID\] 01 started by HOD/);
     assert.match(JSON.parse(rows[2].notes)[0], /not a reply to a known task/);
 });
+
+test('voice: "s" to a voice message with no task found makes it a task', async () => {
+    const db = openDb(':memory:');
+    const answers = { v1: { tasks: [] }, v2: new Error('busy') };
+    const readVoice = async (voiceId) => {
+        const id = voiceId.replace('full-', '');
+        if (answers[id] instanceof Error) throw answers[id];
+        return { transcript: `oil pump ${id} problem`, completed: false, tasks: [], ...answers[id] };
+    };
+    const tracker = createTracker({ db, todoist: { createTask: async () => ({ id: 'T9' }) }, people, defaultPerson: 'VT', readVoice, log: () => {} });
+    const now = Math.floor(Date.now() / 1000);
+    const text = (id, body, quotedId, s) => ({ id, groupId: 'g', body, quotedId, sender: 'Srini', timestamp: now + s, mentions: [] });
+    const voice = (id, s) => ({ ...text(id, '', null, s), voiceId: `full-${id}` });
+    const rows = () => db.prepare('SELECT assignee, task_text, status, started_by FROM tasks ORDER BY id').all().map(Object.values);
+
+    // Read first, "s" after it.
+    await tracker.handle(voice('v1', 0));
+    assert.equal(rows().length, 0);
+    await tracker.handle(text('m1', 's', 'v1', 60));
+    assert.deepEqual(rows(), [['VT', 'oil pump v1 problem', 'pending', 'Srini']]);
+    await tracker.handle(text('m2', 'c', 'v1', 120));
+    assert.equal(rows()[0][2], 'completed');
+
+    // "s" first, while Gemini is busy; then no task is found in it.
+    await tracker.handle(voice('v2', 200));
+    await tracker.handle(text('m3', 'S', 'v2', 260));
+    answers.v2 = { tasks: [] };
+    await tracker.retryVoice({ now: true });
+    assert.deepEqual(rows()[1], ['VT', 'oil pump v2 problem', 'pending', 'Srini']);
+
+    // An old one, read and kept as "no task" before this rule: made at the next retry.
+    db.prepare(`INSERT INTO voice (group_id, wa_msg_id, full_id, sent_at, sender, status, answer, start_at, start_by)
+        VALUES ('g', 'v3', 'full-v3', ?, 'Srini', 'other', ?, ?, 'Srini')`)
+        .run(new Date().toISOString(), JSON.stringify({ transcript: 'boiler pump 2', tasks: [] }), new Date().toISOString());
+    await tracker.retryVoice();
+    assert.deepEqual(rows()[2], ['VT', 'boiler pump 2', 'pending', 'Srini']);
+    await tracker.retryVoice();
+    assert.equal(rows().length, 3);
+});

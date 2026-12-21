@@ -121,6 +121,7 @@ const SAYINGS = [
     [/^\[ID\] (\d+) is already (\w+)/, (x) => `Task ${x[1]} was already ${x[2]}`, 'none'],
     [/^\[ID\] (\d+) was already started/, (x) => `Task ${x[1]} was already started`, 'none'],
     [/answers a message with the text of task (\d+)/, (x) => `Found task ${x[1]} by its text`, 'action'],
+    [/to a voice message with no task found in it/, () => 'S on a voice message with no task found: it is made a task', 'action'],
     [/"s" from .* is kept/, () => 'S is kept: the voice message is not read yet', 'action'],
     [/"c" from .* is kept/, () => 'C is kept: the voice message is not read yet', 'action'],
     [/to a voice message without "s"/, () => 'C without S on a voice message. First S, then C', 'bad'],
