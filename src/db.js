@@ -111,6 +111,11 @@ function openDb(file = DB_FILE) {
     for (const name of ['assigned_by', 'completed_by', 'area', 'machine', 'started_at', 'started_by', 'started_noted', 'todoist_uid', 'early_c_by', 'priority']) {
         if (!columns.includes(name)) db.exec(`ALTER TABLE tasks ADD COLUMN ${name} TEXT`);
     }
+    // "s" sent to a voice message that is not read yet.
+    const voiceColumns = db.all('PRAGMA table_info(voice)').map((c) => c.name);
+    for (const name of ['start_at', 'start_by']) {
+        if (!voiceColumns.includes(name)) db.exec(`ALTER TABLE voice ADD COLUMN ${name} TEXT`);
+    }
 
     const statements = [];
     return {

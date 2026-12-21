@@ -407,6 +407,21 @@ test('voice: a spoken reply can complete a task, never make one', async () => {
     assert.deepEqual([task.status, new Date(task.completed_at) - assigned], ['completed', 3 * 3600000]);
 });
 
+test('voice: s and c sent before the voice message is read are used later', async () => {
+    const answers = { v1: new Error('busy') };
+    const { db, rows, tracker, msg, say } = setupVoice(answers);
+    const now = Math.floor(Date.now() / 1000);
+    await tracker.handle({ ...say('v1'), timestamp: now });
+    await tracker.handle({ ...msg('m1', 'c', 0, 'v1'), timestamp: now + 1 }); // no s yet: nothing
+    await tracker.handle({ ...msg('m2', 'S', 0, 'v1'), sender: 'Srini', timestamp: now + 60 });
+    answers.v1 = { tasks: [job('fix pump', ['VT'])] };
+    await tracker.retryVoice({ now: true });
+    const task = () => db.prepare('SELECT * FROM tasks').get();
+    assert.deepEqual([task().status, task().started_by, task().started_at], ['pending', 'Srini', new Date((now + 60) * 1000).toISOString()]);
+    await tracker.handle({ ...msg('m3', 'c', 0, 'v1'), timestamp: now + 120 });
+    assert.deepEqual(rows().map((r) => r[3]), ['completed']);
+});
+
 test('voice: replies are kept when Gemini is not reachable', async () => {
     const answers = { v1: new Error('offline') };
     const { asked, rows, status, tracker, msg, say } = setupVoice(answers);

@@ -108,6 +108,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             WHERE group_id = ? AND wa_msg_id = ?`),
         voiceAssign: db.prepare(`UPDATE voice SET assign_to = ?, assign_due = ?
             WHERE group_id = ? AND wa_msg_id = ? AND assign_to IS NULL`),
+        voiceStart: db.prepare(`UPDATE voice SET start_at = ?, start_by = ?
+            WHERE group_id = ? AND wa_msg_id = ? AND start_at IS NULL`),
         voiceDone: db.prepare(`UPDATE voice SET done_at = ?, done_by = ?
             WHERE group_id = ? AND wa_msg_id = ? AND done_at IS NULL`),
         overdue: db.prepare(`SELECT * FROM tasks WHERE status = 'pending' AND due_date < ?
@@ -295,6 +297,21 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         return found.length === 1 ? found[0] : null;
     }
 
+// "s" or "c" to a voice message that is not read yet: kept, and used when its
+    // tasks are made (see makeVoiceTasks).
+    function keepForVoice(voice, kind, message, at) {
+        const fresh = sql.voice.get(voice.group_id, voice.wa_msg_id);
+        if (kind === 'start') {
+            sql.voiceStart.run(at.toISOString(), message.sender, voice.group_id, voice.wa_msg_id);
+            log(`[Reply] "s" from ${message.sender} is kept: the voice message is not read yet. Its task starts at this time when it is read.`);
+        } else if (fresh?.start_at) {
+            sql.voiceDone.run(at.toISOString(), message.sender, voice.group_id, voice.wa_msg_id);
+            log(`[Reply] "c" from ${message.sender} is kept: the task of the voice message is completed when it is read.`);
+        } else {
+            log(`[Reply] "c" from ${message.sender} to a voice message without "s" before it. First s, then c.`);
+        }
+    }
+
     // A reply with only "s" or "c" to a task message. True if it was one.
     function useReplyCode(message, at) {
         const kind = message.quotedId && parseReplyCode(message.body);
@@ -319,9 +336,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             return true;
         }
         for (const task of target.tasks) startOrFinish(task, kind, message, at);
-        if (target.tasks.length === 0) {
-            log('[Reply] The voice message is not a task yet. Send "s" again later, then "c"');
-        }
+        if (target.tasks.length === 0) keepForVoice(target.openVoice, kind, message, at);
         return true;
     }
 
@@ -415,6 +430,9 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             if (task.area) sql.setArea.run(task.area, groupId, placeId(messageId, i));
             if (task.machine) sql.setMachine.run(task.machine, groupId, placeId(messageId, i));
         });
+        if (voice.start_at) {
+            for (const task of tasksOf(groupId, messageId)) sql.start.run(voice.start_at, voice.start_by, task.id);
+        }
         if (voice.done_at) {
             for (const task of tasksOf(groupId, messageId)) {
                 sql.complete.run(voice.done_at, voice.done_by, task.id);
