@@ -271,11 +271,12 @@ async function main() {
     // every 2 minutes; a message that was already handled is skipped.
     cron.schedule('*/2 * * * *', () => {
         if (ready && !restarting) enqueue(() => catchUp(50));
+        // A voice message that waits for Gemini is tried again when its time comes.
+        enqueue(() => tracker.retryVoice());
     });
 
     cron.schedule('*/5 * * * *', () => {
         checkPage().catch((error) => console.error('[Error]', error.message));
-        enqueue(() => tracker.retryVoice());
         enqueue(() => tracker.sync());
         // Done or deleted in Todoist, and new tasks assigned there.
         enqueue(() => tracker.checkTodoist());

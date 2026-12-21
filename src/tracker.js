@@ -459,8 +459,9 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
                 log(`[Voice] Gave up on a message from ${voice.sender}, ${when}: ${error.message}`);
                 return;
             }
-            // Wait 5, 10, 20... minutes, at most 30 minutes.
-            const wait = Math.min(5 * 2 ** voice.tries, 30) * MINUTE;
+            // Gemini busy (503) passes in a few minutes: wait 2, 4, 8, at most 10 minutes.
+            // Other errors (like the free limit): wait 5, 10, 20, at most 30 minutes.
+            const wait = (error.status === 503 ? Math.min(2 * 2 ** voice.tries, 10) : Math.min(5 * 2 ** voice.tries, 30)) * MINUTE;
             sql.voiceRetry.run(Date.now() + wait, groupId, messageId);
             log(`[Voice] Failed, will retry: ${error.message}`);
             return;
