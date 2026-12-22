@@ -890,7 +890,7 @@ test('voice: Gemini busy makes the task at once, its words come later', async ()
         addComment: async () => {},
         closeTask: async () => {},
     };
-    const answers = { v1: new Error('busy'), v2: new Error('busy'), v3: new Error('busy'), v4: new Error('busy') };
+    const answers = { v1: new Error('busy'), v2: new Error('busy'), v3: new Error('busy'), v4: new Error('busy'), v5: new Error('busy') };
     const readVoice = async (voiceId) => {
         const id = voiceId.replace('full-', '');
         if (answers[id] instanceof Error) throw Object.assign(answers[id], { status: 503 });
@@ -930,9 +930,16 @@ test('voice: Gemini busy makes the task at once, its words come later', async ()
     await tracker.retryVoice({ now: true });
     assert.deepEqual(rows()[2], [3, 'VT', 'words v3', 'pending', 'Srini']);
 
+    // Completed in Todoist before it was read, no work found: it stays, with the words.
+    await tracker.handle(voice('v5', 200));
+    db.prepare("UPDATE tasks SET status = 'completed' WHERE id = 4").run();
+    answers.v5 = { tasks: [] };
+    await tracker.retryVoice({ now: true });
+    assert.deepEqual(rows()[3], [4, 'VT', 'words v5', 'completed', null]);
+
     // A voice reply to a task is never a new task.
     await tracker.handle(voice('v4', 240, 'v1'));
-    assert.equal(rows().length, 3);
+    assert.equal(rows().length, 4);
     const created = calls.filter((c) => c[0] === 'create').length;
     await tracker.sync();
     assert.equal(calls.filter((c) => c[0] === 'create').length, created); // nothing more to send

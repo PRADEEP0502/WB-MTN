@@ -107,6 +107,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             voice_wait = NULL, todoist_rename = '1' WHERE id = ?`),
         dropWaitTask: db.prepare(`UPDATE tasks SET status = 'cancelled', voice_wait = NULL,
             todoist_rename = 'drop' WHERE id = ?`),
+        keepWaitTask: db.prepare('UPDATE tasks SET voice_wait = NULL WHERE id = ?'),
         renames: db.prepare('SELECT * FROM tasks WHERE todoist_rename IS NOT NULL AND todoist_task_id IS NOT NULL ORDER BY id'),
         doneRename: db.prepare('UPDATE tasks SET todoist_rename = NULL WHERE id = ?'),
         setMachine: db.prepare('UPDATE tasks SET machine = ? WHERE group_id = ? AND wa_msg_id = ?'),
@@ -472,9 +473,10 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         const replyNames = voice.assign_to ? JSON.parse(voice.assign_to) : [];
         // The task made before it was read, if Gemini was busy then.
         const waitTask = sql.waitTaskOf.get(groupId, messageId);
-        // The bot found no task, but a person replied with "@name" or started it
-        // with "s", so it is one.
-        if (tasks.length === 0 && (replyNames.length > 0 || voice.start_at || waitTask?.started_at) && transcript) {
+        // The bot found no task, but a person replied with "@name", started it
+        // with "s", or its task was already completed (in Todoist), so it is one.
+        const used = waitTask && (waitTask.started_at || waitTask.status !== 'pending');
+        if (tasks.length === 0 && (replyNames.length > 0 || voice.start_at || used) && transcript) {
             tasks.push({ people: [], text: transcript, dueDate: null });
         }
 
@@ -509,7 +511,9 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
                 sql.complete.run(voice.done_at, voice.done_by, task.id);
             }
         }
-        if (tasks.length === 0 && waitTask) {
+        if (tasks.length === 0 && waitTask && used) {
+            sql.keepWaitTask.run(waitTask.id); // no words, but people used it: it stays
+        } else if (tasks.length === 0 && waitTask) {
             sql.dropWaitTask.run(waitTask.id);
             log(`[Voice] ${taskNo(waitTask.id)} is removed: no work in the voice message`);
         }

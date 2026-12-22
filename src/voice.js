@@ -168,7 +168,9 @@ function createVoiceReader({ apiKey, model = DEFAULT_MODEL, words = [], people, 
             const error = new Error(`Gemini error ${response.status}${hint}: ${details}`);
             // A model whose daily limit is over, or that does not exist, is not asked
             // again until Google says it is open again.
-            const rest = freeLimit ? retryAfter(body) ?? HOUR : response.status === 404 ? 24 * HOUR : 0;
+            // "limit: 0": this model is not in the free plan at all.
+            const noFree = freeLimit && /limit:\s*0\b/.test(body);
+            const rest = noFree || response.status === 404 ? 24 * HOUR : freeLimit ? retryAfter(body) ?? HOUR : 0;
             throw Object.assign(error, { status: response.status, rest });
         }
         const result = JSON.parse(body);
