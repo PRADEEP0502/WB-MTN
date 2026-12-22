@@ -106,7 +106,14 @@ const loginPage = (error) => page(html`<main class="hello"><img src="/app/icon-5
 <button>Log in</button></form></main>`);
 
 // "17 hrs 0 mins" is written as "17 hrs".
-const time = (ms) => formatDuration(ms).replace(/ 0 mins$/, '');
+// "45 min", "1 hr", "2 hrs 30 min"
+const time = (ms) => {
+    const minutes = Math.max(0, Math.floor(ms / 60000));
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    if (h === 0) return `${m} min`;
+    return `${h} hr${h === 1 ? '' : 's'}${m ? ` ${m} min` : ''}`;
+};
 const weekName = (week) => `${toShortDate(week)} to ${toShortDate(addDays(week, 6))}`;
 
 const WORK_DAYS = 14; // the work list on the history page
@@ -302,7 +309,7 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
             : t.due_date === addDays(today, 1) ? 'Tomorrow' : null;
         const last = done ? `Took ${time(taskMs(t))}` : t.started_at ? `${clock(t.started_at)} by ${initials(memberOf(t.started_by) || t.started_by || '-')}` : `Target ${toShortDate(t.due_date)}`;
         const noStart = !done && !t.started_at && t.early_c_by;
-        return html`<a class="task" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span><span class="pills">${prio(t)}${!done && t.started_at ? html`<span class="pill started">Started</span>` : ''}${pill(state, label)}</span></span>
+        return html`<a class="task" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span><span class="pills">${t.rework_of ? html`<span class="pill rework">Rework</span>` : ''}${prio(t)}${!done && t.started_at ? html`<span class="pill started">Started</span>` : ''}${pill(state, label)}</span></span>
 <span class="t2">${t.task_text}</span><span class="t3"><span class="who">${avatar(t.assignee, 'mini')}${t.assignee}</span>${noStart ? html`<span class="bad">C without S</span>` : html`<span>${last}</span>`}</span></a>`;
     }
 
@@ -425,13 +432,13 @@ ${people.map((person) => {
         const shown = Object.keys(weeks).filter((w) => kinds.some((k) => weeks[w][k])).sort().reverse();
         const title = person === user ? 'My history' : person;
         const since = addDays(toIsoDate(now()), -WORK_DAYS + 1);
-        const work = tasks.flatMap((t) => [
-            t.started_at && memberOf(t.started_by) === person && { at: t.started_at, t, kind: 'Started' },
-            t.status === 'completed' && t.completed_at && t.assignee === person && { at: t.completed_at, t, kind: 'Completed' },
-        ]).filter((e) => e && toIsoDate(new Date(e.at)) >= since).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
+        // One line for each task: completed (with the time it took), else started.
+        const work = tasks.map((t) => (t.status === 'completed' && t.completed_at && t.assignee === person ? { at: t.completed_at, t, kind: 'Completed' }
+            : t.started_at && memberOf(t.started_by) === person ? { at: t.started_at, t, kind: 'Started' } : null))
+            .filter((e) => e && toIsoDate(new Date(e.at)) >= since).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
         const workList = html`<div class="title"><h2>${person === user ? 'My work' : 'Work'}</h2><span class="soft small">last ${WORK_DAYS} days</span></div>
 ${work.length === 0 ? html`<div class="card none">No work started or completed in the last ${WORK_DAYS} days. Send ID + s (01s) when the work starts.</div>`
-    : html`<ul class="list work">${work.map((e) => html`<li><a class="row" href="/task?id=${e.t.id}"><span class="sign ${e.kind.toLowerCase()}">${icon(e.kind === 'Started' ? 'history' : 'ok')}</span><div><span class="what">${taskNo(e.t)} · ${e.t.task_text}</span><small><b>${e.kind}</b> ${when(e.at)}${e.t.area ? ` · ${insights.machineName(e.t.area)}` : ''}</small></div>${icon('go')}</a></li>`)}</ul>`}`;
+    : html`<ul class="list work">${work.map((e) => html`<li><a class="row" href="/task?id=${e.t.id}"><span class="sign ${e.kind.toLowerCase()}">${icon(e.kind === 'Started' ? 'history' : 'ok')}</span><div><span class="what">${taskNo(e.t)} · ${e.t.task_text}</span><small><b>${e.kind}</b> ${when(e.at)}${e.kind === 'Completed' ? ` · took ${time(taskMs(e.t))}` : ''}${e.t.area ? ` · ${insights.machineName(e.t.area)}` : ''}</small></div>${icon('go')}</a></li>`)}</ul>`}`;
         return view(html`<div class="head"><h1>${title}</h1></div>
 ${workList}
 ${shown.length === 0 ? html`<div class="card none">${icon('marks')}No marks yet. They are shown here week by week.</div>` : html`<section class="card sum rings">${kinds.map(averageRing)}<div><b>Average mark</b><span class="soft small">of ${shown.length} week${shown.length === 1 ? '' : 's'}, from 1 to ${MAX_MARK}</span></div></section>
@@ -492,7 +499,9 @@ ${rows.length === 0 ? html`<div class="card none">No task matches.</div>` : html
         const cameBack = all.filter((x) => Number(x.rework_from) === Number(t.id));
         const link = (x) => html`<a href="/task?id=${x.id}">${taskNo(x)}</a>`;
         return view(html`<div class="head"><h1>Task ${taskNo(t)}</h1></div>
-<section class="card">${prio(t)} ${pill(state)}<p class="task-text">${t.task_text}</p></section><dl class="info">
+<section class="card">${prio(t)} ${pill(state)}<p class="task-text">${t.task_text}</p></section>
+${old ? html`<section class="card note-bad"><b>Rework of ${link(old)}</b><span>The same problem came back. Done before by ${old.assignee}${old.completed_at ? ` on ${when(old.completed_at)}` : ''}.</span></section>` : ''}
+${cameBack.length ? html`<section class="card note-bad"><b>The problem came back</b><span>Rework${cameBack.map((x) => html` ${link(x)}`)}</span></section>` : ''}<dl class="info">
 ${row('Assigned to', done ? t.given_to : html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`)}
 ${done ? row('Credit', html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`) : ''}
 ${row('Machine', t.area ? html`<a href="${tasksLink({ area: insights.machineName(t.area), days: 'all' })}">${insights.machineName(t.area)}</a>` : '-')}
@@ -500,13 +509,11 @@ ${row('Given by', t.assigned_by || '-')}
 ${row('Given on', when(t.assigned_at))}
 ${row('Target', toShortDate(t.due_date))}
 ${priorityOf(t) ? row('Priority', `P${priorityOf(t)}, finish first`) : ''}
-${row('Started', t.started_at ? html`${when(t.started_at)} by ${t.started_by || '-'}` : '-')}
+${t.started_at || done ? row('Started', t.started_at ? html`${when(t.started_at)} by ${t.started_by || '-'}` : 'Without S') : ''}
 ${!done && !t.started_at && t.early_c_by ? row('Not completed', html`<span class="bad">${t.early_c_by} sent C without S. First send ${taskNo(t)}s, then ${taskNo(t)}c.</span>`) : ''}
-${row('Completed on', done ? when(t.completed_at) : '-')}
-${row('Completed by', done ? t.completed_by || '-' : '-')}
+${done ? row('Completed on', when(t.completed_at)) : ''}
+${done ? row('Completed by', t.completed_by || '-') : ''}
 ${row(done ? 'Time taken' : 'Open for', `${time(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} `)}
-${old ? row('Rework of', html`<span class="bad">${link(old)}</span>: the same problem came back. Done before by ${old.assignee}`) : ''}
-${cameBack.length ? row('Came back', html`<span class="bad">Rework${cameBack.map((x) => html` ${link(x)}`)}</span>`) : ''}
 ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/task/${t.todoist_task_id}">Open in Todoist</a>` : 'Not in Todoist yet')}
 </dl>`, user, { active: 'tasks', title: `Task ${taskNo(t)}`, back });
     }

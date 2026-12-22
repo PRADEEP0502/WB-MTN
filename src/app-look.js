@@ -131,6 +131,9 @@ main { padding: 30px 32px 48px; max-width: 1120px; }
 .pill.first { color: #fff; background: #d0281f; }
 .pill.overdue, .pill.done-late { color: var(--warn); background: rgba(255, 176, 74, .14); }
 .pill.done { color: var(--good); background: rgba(61, 220, 151, .13); }
+.pill.rework { color: #fff; background: #c2410c; }
+.note-bad { display: grid; gap: 4px; border-left: 4px solid var(--warn); }
+.note-bad b { color: var(--warn); } .note-bad span { color: var(--soft); font-size: .9rem; }
 .none { text-align: center; color: var(--soft); padding: 26px 18px; } .none svg { display: block; width: 34px; height: 34px; margin: 0 auto 8px; color: var(--good); }
 
 /* Lists with one line for each thing, as in the phone's own settings. */
