@@ -98,7 +98,10 @@ async function main() {
     let readVoice = null;
     if (gemini.apiKey) {
         const askGemini = createVoiceReader({ ...gemini, people, areas });
-        readVoice = async (voiceId, info) => askGemini(await downloadVoice(client, voiceId), info);
+        readVoice = async (voiceId, info) => {
+            askGemini.checkOpen(); // no download while Gemini cannot read it
+            return askGemini(await downloadVoice(client, voiceId), info);
+        };
     } else {
         console.log('GEMINI_API_KEY is empty in .env, so voice messages are not analyzed.');
     }

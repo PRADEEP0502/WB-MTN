@@ -13,6 +13,14 @@ const DEFAULT_MODEL = 'gemini-4-hydrogen';
 // gemini-4-carbon and gemini-4-neon have no free limit.
 const BACKUP_MODELS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
 const LIMIT_MS = 90000;
+const HOUR = 3600000;
+
+// "Please retry in 4h29m4.5s" in a free limit answer: the wait in ms, else null.
+function retryAfter(body) {
+    const m = /retry in\s*(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:([\d.]+)s)?/i.exec(body);
+    if (!m || !(m[1] || m[2] || m[3])) return null;
+    return Math.ceil(((Number(m[1]) || 0) * 3600 + (Number(m[2]) || 0) * 60 + (Number(m[3]) || 0)) * 1000);
+}
 
 const NO_AREA = 'none';
 
@@ -149,10 +157,14 @@ function createVoiceReader({ apiKey, model = DEFAULT_MODEL, words = [], people, 
         if (!response.ok) {
             let hint = '';
             if (/api.?key/i.test(body)) hint = ' (check GEMINI_API_KEY in .env)';
-            if (/free tier/i.test(body)) hint = ' (free plan limit is over for this model)';
+            const freeLimit = response.status === 429 && /free tier/i.test(body);
+            if (freeLimit) hint = ' (free plan limit is over for this model)';
             const details = body.replace(/\s+/g, ' ').slice(0, 200);
             const error = new Error(`Gemini error ${response.status}${hint}: ${details}`);
-            throw Object.assign(error, { status: response.status });
+            // A model whose daily limit is over, or that does not exist, is not asked
+            // again until Google says it is open again.
+            const rest = freeLimit ? retryAfter(body) ?? HOUR : response.status === 404 ? 24 * HOUR : 0;
+            throw Object.assign(error, { status: response.status, rest });
         }
         const result = JSON.parse(body);
         const text = (result.steps || [])
@@ -167,20 +179,41 @@ function createVoiceReader({ apiKey, model = DEFAULT_MODEL, words = [], people, 
         return { ...cleanAnswer(JSON.parse(text), people, sentAt, areas), model };
     }
 
+    const models = [model, ...BACKUP_MODELS.filter((m) => m !== model)];
+    const restUntil = new Map(); // model -> time it can be asked again
+
+    // Throws when every model is resting, so the voice message is not even
+    // downloaded. error.retryAt: when the first model is open again.
+    function checkOpen() {
+        const now = Date.now();
+        if (models.some((m) => (restUntil.get(m) || 0) <= now)) return;
+        const retryAt = Math.min(...models.map((m) => restUntil.get(m)));
+        const at = new Date(retryAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        const error = new Error(`Gemini free limit is over for today, it opens again at ${at}`);
+        throw Object.assign(error, { status: 429, retryAt });
+    }
+
     // audio: { data: <base64>, mimetype }
-    return async function readVoice(audio, info) {
-        const models = [model, ...BACKUP_MODELS.filter((m) => m !== model)];
+    async function readVoice(audio, info) {
+        checkOpen();
         let lastError;
         for (const name of models) {
+            if ((restUntil.get(name) || 0) > Date.now()) continue;
             try {
                 return await ask(name, audio, info);
             } catch (error) {
                 if (!isBusy(error)) throw error;
+                if (error.rest) restUntil.set(name, Date.now() + error.rest);
                 lastError = error;
             }
         }
+        // Every model is resting now: the voice message waits till the first opens.
+        if (models.every((m) => (restUntil.get(m) || 0) > Date.now())) {
+            lastError.retryAt = Math.min(...models.map((m) => restUntil.get(m)));
+        }
         throw lastError;
-    };
+    }
+    return Object.assign(readVoice, { checkOpen });
 }
 
 module.exports = { createVoiceReader };

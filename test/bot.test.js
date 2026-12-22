@@ -489,6 +489,37 @@ test('voice: the free plan limit is explained', async (t) => {
     await assert.rejects(read(audio, { sentAt: assigned, isReply: false }), /429 \(free plan limit/);
 });
 
+test('voice: a model whose free limit is over rests till Google opens it', async (t) => {
+    const asked = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        const name = JSON.parse(options.body).model;
+        asked.push(name);
+        const body = `{"error":{"message":"Rate limit exceeded for model ${name} (limit: 20 requests per day on Free Tier). Please retry in 2h30m5.5s"}}`;
+        return new Response(body, { status: 429 });
+    });
+    const read = createVoiceReader({ apiKey: 'k', model: 'main', people });
+    const ask = () => read({ data: '', mimetype: 'audio/ogg' }, { sentAt: assigned, isReply: false });
+    const before = Date.now();
+    const error = await ask().catch((e) => e);
+    assert.equal(asked.length, 5); // every model asked once
+    assert.match(error.message, /429 \(free plan limit/);
+    const wait = error.retryAt - before;
+    assert.ok(wait >= 9005500 && wait < 9005500 + 5000, String(wait));
+    // Now no model is asked at all, and checkOpen says the same.
+    await assert.rejects(ask(), /opens again/);
+    assert.throws(() => read.checkOpen(), /opens again/);
+    assert.equal(asked.length, 5);
+});
+
+test('voice: when Gemini is closed for the day, the voice message waits till it opens', async () => {
+    const retryAt = Date.now() + 3 * 3600000;
+    const closed = Object.assign(new Error('Gemini free limit is over for today'), { status: 429, retryAt });
+    const { db, tracker, say } = setup({ readVoice: async () => { throw closed; } });
+    const sentNow = (Date.now() - assigned.getTime()) / 3600000; // a voice message of now
+    await tracker.handle(say('v1', sentNow));
+    assert.equal(db.prepare('SELECT next_try FROM voice').get().next_try >= retryAt, true);
+});
+
 test('voice: busy models are replaced by the next backup, a wrong key is not', async (t) => {
     const asked = [];
     let status = 429;

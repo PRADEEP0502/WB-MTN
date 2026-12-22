@@ -548,8 +548,11 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
                 return;
             }
             // Gemini busy (503) passes in a few minutes: wait 2, 4, 8, at most 10 minutes.
-            // Other errors (like the free limit): wait 5, 10, 20, at most 30 minutes.
-            const wait = (error.status === 503 ? Math.min(2 * 2 ** voice.tries, 10) : Math.min(5 * 2 ** voice.tries, 30)) * MINUTE;
+            // Free limit over for every model: wait till Google opens it again.
+            // Other errors: wait 5, 10, 20, at most 30 minutes.
+            const wait = error.retryAt
+                ? Math.max(error.retryAt - Date.now(), MINUTE)
+                : (error.status === 503 ? Math.min(2 * 2 ** voice.tries, 10) : Math.min(5 * 2 ** voice.tries, 30)) * MINUTE;
             sql.voiceRetry.run(Date.now() + wait, groupId, messageId);
             log(`[Voice] Failed, will retry: ${error.message}`);
             makeWaitTask(voice);
