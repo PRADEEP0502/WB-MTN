@@ -30,7 +30,7 @@ function buildReport(db, today) {
             Completed: r.completed,
             Pending: r.pending,
             Overdue: r.overdue,
-            'Avg completion time (office hours)': avgMs === null ? '-' : formatDuration(avgMs),
+            'Avg completion time': avgMs === null ? '-' : formatDuration(avgMs),
         };
     });
 }
@@ -47,7 +47,7 @@ function buildTaskTimes(db) {
             Task: t.task_text.length > 50 ? `${t.task_text.slice(0, 49)}…` : t.task_text,
             Given: formatTime(t.assigned_at),
             Done: formatTime(t.completed_at),
-            'Time taken (office hours)': formatDuration(taskMs(t)),
+            'Time taken': formatDuration(taskMs(t)),
             'On time': toIsoDate(new Date(t.completed_at)) <= t.due_date ? 'Yes' : 'Late',
         }));
 }

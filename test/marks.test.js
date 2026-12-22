@@ -285,6 +285,13 @@ test('credit goes to the team member who finished the task', (t) => {
     assert.equal(who('adaikalaraj. A', null, 'pending').assignee, 'Meenakshi Sundaram');
     assert.equal(who('adaikalaraj. A', 'adaikalaraj. A').given_to, 'Meenakshi Sundaram');
     assert.equal(taskMs(row), 2 * 3600000); // from the start, not from 9 am
+    // Night shift and Sunday shift count in full; a long wait counts office hours only.
+    const night = { assigned_at: at(14, 9), started_at: '2026-12-14T22:00:00', completed_at: '2026-12-15T01:00:00' };
+    assert.equal(taskMs(night), 3 * 3600000);
+    const sunday = { assigned_at: '2026-12-13T09:00:00', completed_at: '2026-12-13T13:30:00' }; // a Sunday
+    assert.equal(taskMs(sunday), 4.5 * 3600000);
+    const waited = { assigned_at: '2026-12-14T19:00:00', completed_at: '2026-12-15T09:00:00' };
+    assert.equal(taskMs(waited), 2 * 3600000);
 });
 
 test('the WhatsApp page shows each message and what the bot did', async (t) => {

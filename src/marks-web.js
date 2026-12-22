@@ -498,7 +498,7 @@ ${row('Started', t.started_at ? html`${when(t.started_at)} by ${t.started_by || 
 ${!done && !t.started_at && t.early_c_by ? row('Not completed', html`<span class="bad">${t.early_c_by} sent C without S. First send ${taskNo(t.id)}s, then ${taskNo(t.id)}c.</span>`) : ''}
 ${row('Completed on', done ? when(t.completed_at) : '-')}
 ${row('Completed by', done ? t.completed_by || '-' : '-')}
-${row(done ? 'Time taken' : 'Open for', `${time(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} (office hours)`)}
+${row(done ? 'Time taken' : 'Open for', `${time(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} `)}
 ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/task/${t.todoist_task_id}">Open in Todoist</a>` : 'Not in Todoist yet')}
 </dl>`, user, { active: 'tasks', title: `Task ${taskNo(t.id)}`, back });
     }
@@ -559,7 +559,7 @@ ${d.bars.map((x) => html`<tr><td>${toShortDate(x.from)}</td><td class="n">${x.gi
 ${d.done === 0 ? html`<div class="card none" style="margin-top:14px">Nothing completed in this time.</div>` : html`<div class="title"><h2>Team</h2></div>${lines(d.persons, true, (person) => tasksLink({ ...shared, person }))}
 ${categories.length > 1 ? html`<div class="title"><h2>Department</h2></div>${lines(categories, false, () => '/machines')}` : ''}
 <div class="title"><h2>Most work on</h2><a href="/machines">All machines</a></div>${lines(d.machines.slice(0, SHORT_LIST), false, (area) => tasksLink({ ...shared, area }))}`}
-<p class="soft small foot">${toShortDate(d.since)} to ${toShortDate(d.today)}. Number and bar: tasks completed, green on time, orange late. A task counts for the team member who finished it. Time: from start (S) to finish (C), office hours only.</p>`, user, { active: 'reports', title: 'Reports' });
+<p class="soft small foot">${toShortDate(d.since)} to ${toShortDate(d.today)}. Number and bar: tasks completed, green on time, orange late. A task counts for the team member who finished it. Time: from start (S) to finish (C); up to 12 hours in full (night and Sunday shift too), longer only office hours.</p>`, user, { active: 'reports', title: 'Reports' });
     }
 
     // When the next pending photo goes: the next time in the list, Monday to Saturday.

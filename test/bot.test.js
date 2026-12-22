@@ -149,10 +149,10 @@ test('report', async () => {
     await tracker.handle(msg('c', '@VT three'));
     await tracker.handle(msg('d', 'done', 30, 'c'));
     assert.deepEqual(buildReport(db, '2026-12-09'), [
-        { Person: 'VT', Total: 3, Completed: 1, Pending: 2, Overdue: 1, 'Avg completion time (office hours)': '18 hrs 0 mins' },
+        { Person: 'VT', Total: 3, Completed: 1, Pending: 2, Overdue: 1, 'Avg completion time': '18 hrs 0 mins' },
     ]);
     const [time] = buildTaskTimes(db);
-    assert.deepEqual([time.Task, time['Time taken (office hours)'], time['On time']], ['three', '18 hrs 0 mins', 'Yes']);
+    assert.deepEqual([time.Task, time['Time taken'], time['On time']], ['three', '18 hrs 0 mins', 'Yes']);
 });
 
 test('a stuck WhatsApp start is tried again', async () => {

@@ -188,9 +188,19 @@ function officeMs(from, to, hours = officeHours()) {
     return total;
 }
 
-// How long a completed task took, in office time.
-// From the start ("01s") to the end. Without a start, from when the task was given.
-const taskMs = (task) => officeMs(task.started_at || task.assigned_at, task.completed_at);
+// Work done in one go counts in full, also at night and on Sunday (night shift,
+// Sunday shift): S at 10 pm and C at 1 am took 3 hours.
+const ONE_GO_MS = 12 * 3600000;
+
+// How long a completed task took. From the start ("01s") to the end; without a
+// start, from when the task was given. Up to 12 hours: the real time. Longer: it
+// waited, so only office time counts (a task given at 7 pm and done at 9 am the
+// next day took 2 hours).
+function taskMs(task) {
+    const from = task.started_at || task.assigned_at;
+    const real = new Date(task.completed_at) - new Date(from);
+    return real >= 0 && real <= ONE_GO_MS ? real : officeMs(from, task.completed_at);
+}
 
 // "<assign date>, <task text>, <target date>". Todoist allows 500 characters.
 // The task ID people see: 01, 02, ... 99, 100 (the database id, at least two digits).
