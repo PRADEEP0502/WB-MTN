@@ -997,3 +997,20 @@ test('rework: the same problem again becomes 35-1, also in the marks', async () 
     assert.deepEqual(work.rework.map((r) => [r.no, r.of]), [['01-1', '01'], ['01-2', '01-1'], ['01-3', '01-1']]);
     assert.equal(weekWork(tasks, 'RK', weekOf(assigned), new Date(assigned.getTime() + 50 * 3600000)).rework.length, 0);
 });
+
+test('SENDER_PLACES: work from the lab phone goes under its place', async () => {
+    const { parseAreas } = require('../src/areas');
+    const areaList = parseAreas(
+        [{ id: 'mtn', content: '* **MTN**', section_id: 'lab' }, { id: 'p6', content: '* **6T mechine**', section_id: 's1' }],
+        [{ id: 'lab', name: 'LAB' }, { id: 's1', name: 'SOFTFLOW' }],
+    );
+    const made = [];
+    const db = openDb(':memory:');
+    const tracker = createTracker({ db, todoist: { createTask: async (d) => { made.push(d.parentId); return { id: 'T' + made.length }; } }, people, areas: () => areaList, senderPlaces: { 'junior process': 'MTN' }, log: () => {} });
+    const msg = (id, body, sender) => ({ id, groupId: 'g', body, sender, timestamp: assigned.getTime() / 1000, mentions: [] });
+    await tracker.handle(msg('m1', '@VT change the ceiling light', 'junior Process'));
+    await tracker.handle(msg('m2', '@VT 6T filter clean', 'junior Process')); // a machine in the text wins
+    await tracker.handle(msg('m3', '@VT bring the key', 'HOD'));
+    assert.deepEqual(made, ['mtn', 'p6', undefined]);
+    assert.equal(db.prepare("SELECT area FROM tasks WHERE wa_msg_id = 'm1'").get().area, 'MTN');
+});

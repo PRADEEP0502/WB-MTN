@@ -48,7 +48,7 @@ const { isPhotoCaption } = require('./pending-photo');
 
 // assigneeId(person) gives the Todoist user that the task is assigned to, or null.
 // memberName(uid) gives the name of a Todoist project member.
-function createTracker({ db, todoist, people, readVoice, areas = () => [], assigneeId = () => null, memberName = () => null, defaultPerson = null, log: print = console.log }) {
+function createTracker({ db, todoist, people, readVoice, areas = () => [], senderPlaces = {}, assigneeId = () => null, memberName = () => null, defaultPerson = null, log: print = console.log }) {
     // While a message is handled, the log lines are also kept for it (the app's WhatsApp page).
     let notes = null;
     const log = (...parts) => {
@@ -163,7 +163,9 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
     // The machine header task it goes under, and its Todoist title.
     function placeOf(task) {
         const list = areas();
-        const area = (task.area && areaByName(task.area, list)) || findArea(task.task_text, list);
+        const fromPlace = senderPlaces[String(task.assigned_by || '').trim().toLowerCase()];
+        const area = (task.area && areaByName(task.area, list)) || findArea(task.task_text, list)
+            || (fromPlace && areaByName(fromPlace, list)) || null;
         // The machine as said ("S3"), else the short name of the place ("6T").
         const machine = task.machine || (area ? shortAreaName(area.name) : '');
         return { area, title: buildTitle(new Date(task.assigned_at), task.task_text, machine, task) };
@@ -287,6 +289,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             }
             taskId = created.id;
             sql.setTodoistId.run(taskId, task.id);
+            // The app's Machines page shows it under the machine found here too.
+            if (area && !task.area) sql.setArea.run(area.name, task.group_id, task.wa_msg_id);
             const where = area && String(created.parent_id) === area.id ? ` (under ${area.name})` : '';
             log(`[Todoist] Added for ${task.assignee}${where}: ${title}`);
         }

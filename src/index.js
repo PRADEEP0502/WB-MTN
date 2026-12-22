@@ -1,7 +1,7 @@
 'use strict';
 
 const cron = require('node-cron');
-const { loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadGroupIds, loadPeople } = require('./config');
+const { loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadSenderPlaces, loadGroupIds, loadPeople } = require('./config');
 const { parseAreas } = require('./areas');
 const { openDb, saveAreas } = require('./db');
 const { createExporter } = require('./pmi-export');
@@ -106,7 +106,7 @@ async function main() {
         console.log('GEMINI_API_KEY is empty in .env, so voice messages are not analyzed.');
     }
     const tracker = createTracker({
-        db, todoist, people, readVoice, areas,
+        db, todoist, people, readVoice, areas, senderPlaces: loadSenderPlaces(),
         assigneeId: (person) => assignee?.id ?? personUid.get(person) ?? null,
         memberName: (uid) => memberNames.get(String(uid)) || null,
         defaultPerson,

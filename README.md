@@ -287,6 +287,7 @@ With `TODOIST_ASSIGNEE=Full Name` (.env), every new task is assigned in Todoist 
 
 - In a voice message, say the machine: "RK, 6T machine filter clean pannunga". The task becomes a sub-task under **6T mechine**, with the person's label.
 - In a text message, write it: `@VT stenter 1 chain oil`. In text, only names with a number (6T, V3, STENTER -1, SLIT OPEN-2) or with two words (OIL BOILER, SOFT FLOW FLOOR) are found. Words like "dryer" or "cleaning" are found only in voice messages.
+- One sender always works in one place: `SENDER_PLACES=junior Process=MTN` (.env, the WhatsApp name = the header task). Their tasks go under **MTN** (LAB) when the task names no machine. A machine in the text still wins.
 - No machine said: the task goes to the person's section, as before.
 
 ## Good to know

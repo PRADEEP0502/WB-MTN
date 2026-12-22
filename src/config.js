@@ -41,6 +41,18 @@ function loadSenderNames() {
     return names;
 }
 
+// SENDER_PLACES=junior Process=MTN, Other=Oil Boiler
+// Work from this WhatsApp name goes under this machine or place in Todoist, when
+// the task itself names none. Keys are lower case.
+function loadSenderPlaces() {
+    const places = {};
+    for (const pair of (process.env.SENDER_PLACES || '').split(',')) {
+        const [from, to] = pair.split('=').map((part) => (part || '').trim());
+        if (from && to) places[from.toLowerCase()] = to;
+    }
+    return places;
+}
+
 function loadGroupIds() {
     const ids = (process.env.WA_GROUP_IDS || '')
         .split(',')
@@ -120,4 +132,4 @@ function loadPendingPhoto(groupIds) {
     return { groupId, groupIds, times }; // the photo shows the tasks of all groups
 }
 
-module.exports = { loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadGroupIds, loadPeople, parsePeople };
+module.exports = { loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadSenderPlaces, loadGroupIds, loadPeople, parsePeople };
