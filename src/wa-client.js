@@ -73,6 +73,34 @@ async function reconnectPage(client) {
 
 // Creates the WhatsApp client. The login is saved in .wwebjs_auth, so the
 // QR code is needed only the first time.
+// A browser of an earlier run that did not close (the bot was stopped hard)
+// still holds the WhatsApp login folder, and then WhatsApp cannot start:
+// "The browser is already running". Stop only browsers that use that folder,
+// and only when the program that opened them is gone: a bot that is still
+// running keeps its browser.
+function stopOldBrowser() {
+    if (process.platform !== 'win32') return;
+    const script = [
+        '$d = $env:WB_AUTH_DIR',
+        '$all = @(Get-CimInstance Win32_Process)',
+        '$p = @($all | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($d) })',
+        '$ids = @($p | ForEach-Object { $_.ProcessId })',
+        '$roots = @($p | Where-Object { $ids -notcontains $_.ParentProcessId })',
+        '$owned = @($roots | Where-Object { $o = $_.ParentProcessId; $all | Where-Object { $_.ProcessId -eq $o -and $_.Name -eq "node.exe" } })',
+        'if ($owned.Count -gt 0) { "live"; exit }',
+        '$p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }',
+        '$p.Count',
+    ].join('; ');
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+        env: { ...process.env, WB_AUTH_DIR: path.join(ROOT, '.wwebjs_auth') },
+        encoding: 'utf8',
+        timeout: 60000,
+        windowsHide: true,
+    });
+    const count = Number(String(result.stdout || '').trim());
+    if (count > 0) console.log(`Stopped ${count} old browser process(es) that held the WhatsApp login.`);
+}
+
 function createClient() {
     const client = new Client({
         authStrategy: new LocalAuth({ dataPath: path.join(ROOT, '.wwebjs_auth') }),
@@ -95,6 +123,7 @@ function createClient() {
 // browser or the WhatsApp page hangs, also after the login, and the library waits
 // forever. So if nothing happens for limitMs, close the browser and try again.
 async function startClient(client, { tries = 3, limitMs = 90000, readyMs = 10000 } = {}) {
+    stopOldBrowser();
     for (let attempt = 1; ; attempt++) {
         let timer;
         let progress;
