@@ -111,18 +111,41 @@ function splitStatus(text) {
 // letter, many in one message: "01S 02c". Gives [{ no, kind }]. The older "01d"
 // still works. "60c" can also be a temperature, so c counts only when the message
 // has nothing else in it than codes and words like "ok" or "completed".
-const ID_CODE = /(?<![\p{L}\d])(\d{2,6})(?:\s?([sd])|(c))(?![\p{L}\d])/giu;
+// A rework has its own ID: "35-1s".
+const ID_CODE = /(?<![\p{L}\d-])(\d{2,6})(?:-(\d{1,2}))?(?:\s?([sd])|(c))(?![\p{L}\d])/giu;
 function parseIdCodes(body) {
     const text = String(body);
     const others = text.replace(ID_CODE, ' ').match(/[\p{L}\p{M}\d]+/gu) || [];
     const onlyCodes = others.every((w) => DONE_WORD.test(w) || FILLER.test(w));
     const codes = [];
     for (const m of text.matchAll(ID_CODE)) {
-        if (m[3] && !onlyCodes) continue;
-        codes.push({ no: Number(m[1]), kind: m[2]?.toLowerCase() === 's' ? 'start' : 'done' });
+        if (m[4] && !onlyCodes) continue;
+        const code = { no: Number(m[1]), kind: m[3]?.toLowerCase() === 's' ? 'start' : 'done' };
+        codes.push(m[2] ? { ...code, sub: Number(m[2]) } : code);
     }
     return codes;
 }
+
+// The same problem came back after the work was done: a rework.
+const REWORK = String.raw`(?:re-?\s?work|again|thirumba|marupadi(?:yum)?|same problem)`;
+const REWORK_WORD = new RegExp(String.raw`(?<!\p{L})${REWORK}(?!\p{L})`, 'iu');
+const REWORK_ID = String.raw`(\d{2,6})(?:-(\d{1,2}))?`;
+const RE_WORK = String.raw`re-?\s?work`;
+// "again" only right after an ID at the start: in "stenter 12 again stopped" 12 is no ID.
+const REWORK_CODES = [
+    String.raw`^[^\p{L}\d]*(?:(?:task|id)\s*[:.-]?\s*)?${REWORK_ID}\s*[,:-]?\s*${REWORK}(?!\p{L})`,
+    String.raw`(?<![\p{L}\d.:/-])${REWORK_ID}\s*[,:-]?\s*${RE_WORK}(?![\p{L}\d])`,
+    String.raw`(?<!\p{L})${RE_WORK}\s*[,:-]?\s*(?:(?:task|id)\s*[:.-]?\s*)?${REWORK_ID}(?![\p{L}\d.:/-])`,
+].map((source) => new RegExp(source, 'iu'));
+// "35 rework", "35-1 again", "rework 35". Gives { no, sub } or null.
+function parseRework(body) {
+    for (const code of REWORK_CODES) {
+        const m = code.exec(String(body));
+        if (m) return m[2] ? { no: Number(m[1]), sub: Number(m[2]) } : { no: Number(m[1]) };
+    }
+    return null;
+}
+const isReworkText = (body) => REWORK_WORD.test(String(body));
 
 // Only "s" or "c", as a reply to a task message: 'start' or 'done'. Else null.
 // The older "d" still works.
@@ -191,4 +214,6 @@ module.exports = {
     parsePendingText,
     parseIdCodes,
     parseReplyCode,
+    parseRework,
+    isReworkText,
 };

@@ -204,7 +204,26 @@ function taskMs(task) {
 
 // "<assign date>, <task text>, <target date>". Todoist allows 500 characters.
 // The task ID people see: 01, 02, ... 99, 100 (the database id, at least two digits).
-const taskNo = (id) => String(Number(id)).padStart(2, '0');
+// Give the task itself to get the ID of a rework: "35-1" is the first rework of 35.
+function taskNo(task) {
+    if (task && typeof task === 'object') return task.rework_of ? `${taskNo(task.rework_of)}-${task.rework_no}` : taskNo(task.id);
+    return String(Number(task)).padStart(2, '0');
+}
+
+// Words that say nothing about the problem itself.
+const PLAIN_WORDS = new Set(['the', 'and', 'for', 'with', 'from', 'please', 'sir', 'check', 'machine', 'mechine',
+    'pannanum', 'pannunga', 'pannu', 'panna', 'today', 'tomorrow', 'need', 'needs', 'vendum']);
+const problemWords = (text, skip) => (String(text).toLowerCase().match(/[\p{L}\p{M}]{3,}/gu) || [])
+    .filter((w) => !PLAIN_WORDS.has(w) && !skip.includes(w));
+
+// True if two tasks of the same machine are about the same problem: a word of the
+// problem is in both ("6T pump leak" and "6T pump leaking again").
+// skip: the words of the machine name.
+function sameProblem(a, b, skip = []) {
+    const first = problemWords(a, skip);
+    const alike = (v, w) => v === w || (v.length >= 4 && w.length >= 4 && (v.startsWith(w) || w.startsWith(v)));
+    return problemWords(b, skip).some((w) => first.some((v) => alike(v, w)));
+}
 
 // "01, 17.12.26, S3, Fix the pipe leakage, IDD:". The date after IDD is filled in
 // by hand in Todoist; the target date itself is the Todoist due date.
@@ -247,6 +266,7 @@ module.exports = {
     taskMs,
     buildTitle,
     taskNo,
+    sameProblem,
     toIsoDate,
     toShortDate,
     nextDay,

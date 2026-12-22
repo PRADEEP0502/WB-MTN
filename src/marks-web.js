@@ -185,11 +185,13 @@ const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
 const workView = (work) => html`<ul class="facts">
 <li><b>${work.given}</b>New</li><li><b>${work.done}</b>Completed</li><li><b>${work.onTime}</b>On time</li>
 <li><b>${work.open}</b>Open</li><li><b>${work.overdue}</b>Overdue</li>
-<li><b>${work.avgMs === null ? '-' : time(work.avgMs)}</b>Average</li></ul>
+<li><b>${work.avgMs === null ? '-' : time(work.avgMs)}</b>Average</li><li><b class="${work.rework.length ? 'bad' : ''}">${work.rework.length}</b>Rework</li></ul>
+${work.rework.length === 0 ? '' : html`<details class="inner"><summary>Rework: the same problem came back (${work.rework.length})</summary><ul class="plain">${work.rework.map((r) => html`<li><a href="/task?id=${r.id}">${r.no}</a> ${r.text}
+<small>Done before in ${r.of} · came back ${toShortDate(r.date)}</small></li>`)}</ul></details>`}
 ${work.list.length === 0 ? '' : html`<details class="inner"><summary>Tasks of this week (${work.list.length})</summary><ul class="plain">${work.list.map((t) => html`<li>${t.text}
 <small>Target ${toShortDate(t.dueDate)} · <span class="${t.late ? 'bad' : ''}">${t.done ? (t.late ? 'Completed late' : 'Completed') : t.late ? 'Overdue' : 'Open'}</span>${t.done ? ` · ${time(t.ms)}` : ''}</small></li>`)}</ul></details>`}`;
 
-const workLine = (work) => [`${work.done} completed`, work.open && `${work.open} open`, work.overdue && `${work.overdue} overdue`]
+const workLine = (work) => [`${work.done} completed`, work.open && `${work.open} open`, work.overdue && `${work.overdue} overdue`, work.rework.length && `${work.rework.length} rework`]
     .filter(Boolean).map((part) => part.replace(/ /g, '\u00a0')).join(' · '); // a line breaks only between the parts
 
 // A mark with its reason, in full and as a small box.
@@ -300,7 +302,7 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
             : t.due_date === addDays(today, 1) ? 'Tomorrow' : null;
         const last = done ? `Took ${time(taskMs(t))}` : t.started_at ? `${clock(t.started_at)} by ${initials(memberOf(t.started_by) || t.started_by || '-')}` : `Target ${toShortDate(t.due_date)}`;
         const noStart = !done && !t.started_at && t.early_c_by;
-        return html`<a class="task" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t.id)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span><span class="pills">${prio(t)}${!done && t.started_at ? html`<span class="pill started">Started</span>` : ''}${pill(state, label)}</span></span>
+        return html`<a class="task" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span><span class="pills">${prio(t)}${!done && t.started_at ? html`<span class="pill started">Started</span>` : ''}${pill(state, label)}</span></span>
 <span class="t2">${t.task_text}</span><span class="t3"><span class="who">${avatar(t.assignee, 'mini')}${t.assignee}</span>${noStart ? html`<span class="bad">C without S</span>` : html`<span>${last}</span>`}</span></a>`;
     }
 
@@ -429,7 +431,7 @@ ${people.map((person) => {
         ]).filter((e) => e && toIsoDate(new Date(e.at)) >= since).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
         const workList = html`<div class="title"><h2>${person === user ? 'My work' : 'Work'}</h2><span class="soft small">last ${WORK_DAYS} days</span></div>
 ${work.length === 0 ? html`<div class="card none">No work started or completed in the last ${WORK_DAYS} days. Send ID + s (01s) when the work starts.</div>`
-    : html`<ul class="list work">${work.map((e) => html`<li><a class="row" href="/task?id=${e.t.id}"><span class="sign ${e.kind.toLowerCase()}">${icon(e.kind === 'Started' ? 'history' : 'ok')}</span><div><span class="what">${taskNo(e.t.id)} · ${e.t.task_text}</span><small><b>${e.kind}</b> ${when(e.at)}${e.t.area ? ` · ${insights.machineName(e.t.area)}` : ''}</small></div>${icon('go')}</a></li>`)}</ul>`}`;
+    : html`<ul class="list work">${work.map((e) => html`<li><a class="row" href="/task?id=${e.t.id}"><span class="sign ${e.kind.toLowerCase()}">${icon(e.kind === 'Started' ? 'history' : 'ok')}</span><div><span class="what">${taskNo(e.t)} · ${e.t.task_text}</span><small><b>${e.kind}</b> ${when(e.at)}${e.t.area ? ` · ${insights.machineName(e.t.area)}` : ''}</small></div>${icon('go')}</a></li>`)}</ul>`}`;
         return view(html`<div class="head"><h1>${title}</h1></div>
 ${workList}
 ${shown.length === 0 ? html`<div class="card none">${icon('marks')}No marks yet. They are shown here week by week.</div>` : html`<section class="card sum rings">${kinds.map(averageRing)}<div><b>Average mark</b><span class="soft small">of ${shown.length} week${shown.length === 1 ? '' : 's'}, from 1 to ${MAX_MARK}</span></div></section>
@@ -485,7 +487,11 @@ ${rows.length === 0 ? html`<div class="card none">No task matches.</div>` : html
         const state = insights.stateOf(t, toIsoDate(now()));
         const done = state.startsWith('done');
         const row = (name, value) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
-        return view(html`<div class="head"><h1>Task ${taskNo(t.id)}</h1></div>
+        const all = readTasks().filter((x) => x.status !== 'cancelled');
+        const old = t.rework_from && all.find((x) => Number(x.id) === Number(t.rework_from));
+        const cameBack = all.filter((x) => Number(x.rework_from) === Number(t.id));
+        const link = (x) => html`<a href="/task?id=${x.id}">${taskNo(x)}</a>`;
+        return view(html`<div class="head"><h1>Task ${taskNo(t)}</h1></div>
 <section class="card">${prio(t)} ${pill(state)}<p class="task-text">${t.task_text}</p></section><dl class="info">
 ${row('Assigned to', done ? t.given_to : html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`)}
 ${done ? row('Credit', html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`) : ''}
@@ -495,12 +501,14 @@ ${row('Given on', when(t.assigned_at))}
 ${row('Target', toShortDate(t.due_date))}
 ${priorityOf(t) ? row('Priority', `P${priorityOf(t)}, finish first`) : ''}
 ${row('Started', t.started_at ? html`${when(t.started_at)} by ${t.started_by || '-'}` : '-')}
-${!done && !t.started_at && t.early_c_by ? row('Not completed', html`<span class="bad">${t.early_c_by} sent C without S. First send ${taskNo(t.id)}s, then ${taskNo(t.id)}c.</span>`) : ''}
+${!done && !t.started_at && t.early_c_by ? row('Not completed', html`<span class="bad">${t.early_c_by} sent C without S. First send ${taskNo(t)}s, then ${taskNo(t)}c.</span>`) : ''}
 ${row('Completed on', done ? when(t.completed_at) : '-')}
 ${row('Completed by', done ? t.completed_by || '-' : '-')}
 ${row(done ? 'Time taken' : 'Open for', `${time(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} `)}
+${old ? row('Rework of', html`<span class="bad">${link(old)}</span>: the same problem came back. Done before by ${old.assignee}`) : ''}
+${cameBack.length ? row('Came back', html`<span class="bad">Rework${cameBack.map((x) => html` ${link(x)}`)}</span>`) : ''}
 ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/task/${t.todoist_task_id}">Open in Todoist</a>` : 'Not in Todoist yet')}
-</dl>`, user, { active: 'tasks', title: `Task ${taskNo(t.id)}`, back });
+</dl>`, user, { active: 'tasks', title: `Task ${taskNo(t)}`, back });
     }
 
     function machinesPage(user) {
@@ -641,7 +649,7 @@ ${photo ? html`<section class="card photo-next"><span class="sign photo">${icon(
 ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look' ? 'Nothing needs a look.' : 'No messages in the groups.'}</div>`
         : html`<ul class="msgs">${shown.map((r) => html`<li class="msg k-${r.kind}"><div class="from"><b>${r.m.sender || 'Unknown'}</b><span>${r.m.group_name ? `${r.m.group_name} · ` : ''}${clock(r.m.sent_at)}</span></div>
 <p class="said">${r.m.kind === 'voice' ? html`<span class="tag">Voice</span> ` : ''}${r.said}</p>
-<p class="did"><i></i><span>${r.text}${r.made.map((t) => html` <a class="pill ${t.status === 'completed' ? 'done' : t.status === 'cancelled' ? '' : t.started_at ? 'started' : 'open'}" href="/task?id=${t.id}">${taskNo(t.id)}${t.status === 'completed' ? ' completed' : t.status === 'cancelled' ? ' deleted' : t.started_at ? ' started' : ''}</a>`)}</span></p></li>`)}</ul>`}
+<p class="did"><i></i><span>${r.text}${r.made.map((t) => html` <a class="pill ${t.status === 'completed' ? 'done' : t.status === 'cancelled' ? '' : t.started_at ? 'started' : 'open'}" href="/task?id=${t.id}">${taskNo(t)}${t.status === 'completed' ? ' completed' : t.status === 'cancelled' ? ' deleted' : t.started_at ? ' started' : ''}</a>`)}</span></p></li>`)}</ul>`}
 <p class="soft small foot">Messages are kept from the day this page was added. A voice message shows its words when Gemini has read it.</p>`, user, { active: 'whatsapp', title: 'WhatsApp', refresh: 60, back: MORE });
     }
 

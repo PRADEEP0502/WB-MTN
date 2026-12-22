@@ -98,7 +98,7 @@ function findTasks(tasks, people, filters, now) {
             if (filters.status === 'done' && !isDone(t)) return false;
             // Open tasks are always shown, however old. The period is for the date given.
             if (since && givenOn(t) < since && isDone(t)) return false;
-            const text = `${taskNo(t.id)} ${t.task_text} ${t.assignee} ${t.area || ''} ${machineName(t.area)} ${t.assigned_by || ''}`.toLowerCase();
+            const text = `${taskNo(t)} ${t.task_text} ${t.assignee} ${t.area || ''} ${machineName(t.area)} ${t.assigned_by || ''}`.toLowerCase();
             return words.every((w) => text.includes(w));
         })
         .sort((a, b) => byPriority(a, b) || b.assigned_at.localeCompare(a.assigned_at));

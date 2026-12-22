@@ -125,6 +125,13 @@ function openDb(file = DB_FILE) {
     for (const name of ['assigned_by', 'completed_by', 'area', 'machine', 'started_at', 'started_by', 'started_noted', 'todoist_uid', 'early_c_by', 'priority', 'voice_wait', 'todoist_rename']) {
         if (!columns.includes(name)) db.exec(`ALTER TABLE tasks ADD COLUMN ${name} TEXT`);
     }
+    // A rework (the same problem came back): rework_of is the first task (35 for
+    // "35-1"), rework_no the 1 of "35-1", rework_from the task whose work did not
+    // hold. rework_checked: the bot looked for an older task of the same problem.
+    for (const name of ['rework_of', 'rework_no', 'rework_from']) {
+        if (!columns.includes(name)) db.exec(`ALTER TABLE tasks ADD COLUMN ${name} INTEGER`);
+    }
+    if (!columns.includes('rework_checked')) db.exec('ALTER TABLE tasks ADD COLUMN rework_checked TEXT');
     // "s" sent to a voice message that is not read yet.
     const voiceColumns = db.all('PRAGMA table_info(voice)').map((c) => c.name);
     for (const name of ['start_at', 'start_by']) {

@@ -103,7 +103,7 @@ function photoCard(tasks, now) {
     const rows = groups
         .map(({ name, tasks: own, isFirst }) => [
             `<tr class="person${isFirst ? ' first' : ''}"><td colspan="5">${esc(name)} <span>· ${own.length} work${own.length === 1 ? '' : 's'}</span></td></tr>`,
-            ...own.map((t) => `<tr><td class="no">${t.id ? taskNo(t.id) : t.number}</td><td>${isFirst ? `<span class="tag prio">P${priorityOf(t)}</span>` : ''}${esc(t.task_text)}${under(t) ? `<div class="tid">${under(t)}</div>` : ''}</td>`
+            ...own.map((t) => `<tr><td class="no">${t.id ? taskNo(t) : t.number}</td><td>${isFirst ? `<span class="tag prio">P${priorityOf(t)}</span>` : ''}${esc(t.task_text)}${under(t) ? `<div class="tid">${under(t)}</div>` : ''}</td>`
                 + `<td class="mc${t.area ? '' : ' none'}">${t.area ? esc(areaLabel(t.area)) : '—'}</td>`
                 + `<td class="due">${toShortDate(t.due_date)}</td><td class="st">${status(t)}</td></tr>`),
         ].join('\n'))
@@ -153,9 +153,9 @@ function photoCaption(tasks, now) {
     const lateCount = late.reduce((sum, [, n]) => sum + n, 0);
     const lines = [head, `${tasks.length} pending${lateCount ? ` · ${lateCount} overdue` : ''}`];
     const first = tasks.filter(priorityOf).sort(byPriority);
-    if (first.length) lines.push(`*Finish first: ${first.map((t) => `${taskNo(t.id)} (P${priorityOf(t)})`).join(', ')}*`);
+    if (first.length) lines.push(`*Finish first: ${first.map((t) => `${taskNo(t)} (P${priorityOf(t)})`).join(', ')}*`);
     if (late.length) lines.push(`Overdue: ${late.map(([name, n]) => `${name} ${n}`).join(', ')}`);
-    const early = tasks.filter((t) => t.early_c_by && !t.started_at).map((t) => taskNo(t.id));
+    const early = tasks.filter((t) => t.early_c_by && !t.started_at).map((t) => taskNo(t));
     if (early.length) lines.push(`Not completed, S was not sent: ${early.join(', ')}`);
     lines.push('Start: first send ID + s (01s). Completed: then send ID + c (01c)');
     return lines.join('\n');

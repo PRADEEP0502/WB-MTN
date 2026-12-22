@@ -76,4 +76,4 @@ function displayAreaName(name) {
     return code ? `${words[0]} machine` : words.join(' ');
 }
 
-module.exports = { parseAreas, areaName, areaKey, areaByName, findArea, shortAreaName, displayAreaName };
+module.exports = { parseAreas, areaName, areaKey, areaWords, areaByName, findArea, shortAreaName, displayAreaName };

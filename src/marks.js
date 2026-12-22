@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { Database } = require('node-sqlite3-wasm');
-const { toIsoDate, taskMs } = require('./parse');
+const { toIsoDate, taskMs, taskNo } = require('./parse');
 const { removeStaleLock } = require('./db');
 
 const ROOT = path.join(__dirname, '..');
@@ -104,7 +104,14 @@ function weekWork(tasks, person, week, now) {
             };
         });
     const done = list.filter((t) => t.done);
+    // Rework: the same problem came back this week after this person did the work.
+    const byId = new Map(tasks.map((t) => [Number(t.id), t]));
+    const rework = tasks
+        .filter((t) => t.rework_from && t.status !== 'cancelled' && byId.get(Number(t.rework_from))?.assignee === person)
+        .filter((t) => new Date(t.assigned_at) >= start && new Date(t.assigned_at) < end)
+        .map((t) => ({ id: t.id, no: taskNo(t), of: taskNo(byId.get(Number(t.rework_from))), text: t.task_text, date: toIsoDate(new Date(t.assigned_at)) }));
     return {
+        rework,
         list,
         given: list.filter((t) => new Date(t.assignedAt) >= start).length,
         done: done.length,

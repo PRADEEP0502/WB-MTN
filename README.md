@@ -161,6 +161,17 @@ The bot closes the Todoist task and adds a comment like "Completed in 1 days 3 h
 - If the message had two people or many tasks, one "done" closes all of them.
 - You can also complete the task in Todoist. The bot sees it within one hour. If you delete a task there, it is not counted.
 
+## Rework (the same problem came back)
+
+When a completed job did not hold, the new task gets the old ID with a number: `35-1` is the first rework of task 35, then `35-2`, and so on.
+
+- Write `35 rework` (or `35 again`, `rework 35`). Add `@name` for another person; without it, the same person gets it.
+- Or reply to the old task message with `rework`, `again` or `same problem`.
+- The bot also finds it by itself: a new task for the **same machine** and the **same problem** (a word of the problem is in both) within **7 days** after the old one was completed.
+- Start and finish it like any task: `35-1s`, then `35-1c`.
+- A task that is still open has no rework.
+- Todoist shows "Rework of 35, done by ...". In the app, the task page shows **Rework of** and **Came back**, and the marks page shows the **Rework** count for the person who did the old work, in the week the problem came back. The TL sees it when giving the mark.
+
 ## Pending work photo
 
 At 7:00 am and 7:00 pm, Monday to Saturday, the bot sends a photo of the pending work of all groups in `WA_GROUP_IDS` to one group.

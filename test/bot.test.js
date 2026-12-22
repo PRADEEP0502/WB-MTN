@@ -944,3 +944,56 @@ test('voice: Gemini busy makes the task at once, its words come later', async ()
     await tracker.sync();
     assert.equal(calls.filter((c) => c[0] === 'create').length, created); // nothing more to send
 });
+
+test('rework: the same problem again becomes 35-1, also in the marks', async () => {
+    const { parseRework, parseIdCodes } = require('../src/list');
+    const { sameProblem } = require('../src/parse');
+    assert.deepEqual(parseRework('35 rework'), { no: 35 });
+    assert.deepEqual(parseRework('@VT 35-1 rework, still leaking'), { no: 35, sub: 1 });
+    assert.deepEqual(parseRework('Rework 07 @VT'), { no: 7 });
+    assert.deepEqual(parseRework('35 again not working'), { no: 35 });
+    for (const s of ['stenter 12 again stopped', 'rework on 17.12.26', 'again 3T', 'check 12 rework2']) assert.equal(parseRework(s), null, s);
+    assert.deepEqual(parseIdCodes('35-1s 07c'), [{ no: 35, sub: 1, kind: 'start' }, { no: 7, kind: 'done' }]);
+    assert.equal(sameProblem('6T pump leak', '6T pump leaking again', ['6t']), true);
+    assert.equal(sameProblem('6T machine check pannanum', '6T filter clean', ['6t']), false);
+
+    const { parseAreas } = require('../src/areas');
+    const areaList = parseAreas([{ id: 'p6', content: '* **6T mechine**', section_id: 's1' }], [{ id: 's1', name: 'SOFTFLOW' }]);
+    const { calls, db, tracker, msg } = setup({ areas: () => areaList });
+    const row = (id) => db.prepare('SELECT * FROM tasks WHERE id = ?').get(id);
+    const titles = () => calls.filter(([n]) => n === 'create').map(([, d]) => d.title.replace(/, \d\d\.\d\d\.\d\d,/, ','));
+    await tracker.handle(msg('m1', '@VT 6T pump leak arrange'));
+    await tracker.handle(msg('m2', '01s', 1));
+    await tracker.handle(msg('m3', '01c', 2));
+    assert.equal(row(1).status, 'completed');
+
+    // Written as "01 rework": a new task 01-1 for the same person, with the same text.
+    await tracker.handle(msg('m4', '01 rework', 20));
+    assert.equal(row(2).rework_of, 1);
+    assert.equal(row(2).assignee, 'VT');
+    assert.deepEqual(titles().slice(-1), ['01-1, 6T, 6T pump leak arrange, IDD:']);
+    assert.match(calls.filter(([n]) => n === 'create').at(-1)[1].description, /Rework of 01, done by HOD/);
+    await tracker.handle(msg('m5', '01-1s', 21));
+    await tracker.handle(msg('m6', '01-1c', 22));
+    assert.equal(row(2).status, 'completed');
+
+    // A reply "again" to the task message of 01-1 makes 01-2, for the person tagged.
+    await tracker.handle(msg('m7', 'same problem again @RK', 30, 'm4'));
+    assert.deepEqual([row(3).rework_of, row(3).rework_no, row(3).rework_from, row(3).assignee], [1, 2, 2, 'RK']);
+
+    // Not said: the bot finds it, the same machine and problem within 7 days.
+    await tracker.handle(msg('m8', '@VT 6T pump leaking', 40));
+    assert.deepEqual([row(4).rework_of, row(4).rework_no, row(4).rework_from], [1, 3, 2]);
+    // Another problem of the machine is no rework.
+    await tracker.handle(msg('m9', '@VT 6T filter clean pannanum', 41));
+    assert.equal(row(5).rework_of, null);
+    // A task still open cannot have a rework.
+    await tracker.handle(msg('m10', '05 rework', 42));
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 5);
+
+    const { weekWork, weekOf } = require('../src/marks');
+    const tasks = db.prepare('SELECT * FROM tasks').all();
+    const work = weekWork(tasks, 'VT', weekOf(assigned), new Date(assigned.getTime() + 50 * 3600000));
+    assert.deepEqual(work.rework.map((r) => [r.no, r.of]), [['01-1', '01'], ['01-2', '01-1'], ['01-3', '01-1']]);
+    assert.equal(weekWork(tasks, 'RK', weekOf(assigned), new Date(assigned.getTime() + 50 * 3600000)).rework.length, 0);
+});

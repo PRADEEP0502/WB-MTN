@@ -15,6 +15,7 @@ const {
     tidy,
     isWorkText,
     peopleInText,
+    sameProblem,
 } = require('./parse');
 const {
     parseList,
@@ -25,12 +26,16 @@ const {
     parsePendingText,
     parseIdCodes,
     parseReplyCode,
+    parseRework,
+    isReworkText,
 } = require('./list');
-const { areaByName, findArea, shortAreaName } = require('./areas');
+const { areaByName, findArea, shortAreaName, areaWords } = require('./areas');
 
 const MINUTE = 60000;
 const NAME_AFTER_VOICE = 5 * MINUTE;
 const VOICE_MAX_AGE = 7 * 24 * 60 * MINUTE;
+const DAY = 24 * 60 * MINUTE;
+const REWORK_DAYS = 7; // the same problem again within this time is a rework
 const MESSAGE_DAYS = 60; // messages kept for the app's WhatsApp page
 
 // The main logic. It receives plain message objects, so it can be tested
@@ -140,6 +145,17 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             WHERE group_id = ? AND wa_msg_id = ? AND done_at IS NULL`),
         overdue: db.prepare(`SELECT * FROM tasks WHERE status = 'pending' AND due_date < ?
             ORDER BY due_date, assignee`),
+        // Reworks: "35-1" is rework 1 of task 35.
+        byRework: db.prepare('SELECT * FROM tasks WHERE rework_of = ? AND rework_no = ?'),
+        lastRework: db.prepare('SELECT MAX(rework_no) AS n FROM tasks WHERE rework_of = ?'),
+        ofMessage: db.prepare('SELECT * FROM tasks WHERE group_id = ? AND wa_msg_id = ?'),
+        setRework: db.prepare(`UPDATE tasks SET rework_of = ?, rework_no = ?, rework_from = ?, rework_checked = '1',
+            area = COALESCE(area, ?), machine = COALESCE(machine, ?) WHERE id = ?`),
+        reworkUnchecked: db.prepare(`SELECT * FROM tasks WHERE todoist_task_id IS NULL AND rework_checked IS NULL
+            AND rework_of IS NULL AND status = 'pending' AND voice_wait IS NULL ORDER BY id`),
+        setReworkChecked: db.prepare("UPDATE tasks SET rework_checked = '1' WHERE id = ?"),
+        doneBetween: db.prepare(`SELECT * FROM tasks WHERE status = 'completed' AND completed_at BETWEEN ? AND ?
+            ORDER BY completed_at`),
         seen: db.prepare(`INSERT INTO last_seen (group_id, timestamp) VALUES (?, ?)
             ON CONFLICT (group_id) DO UPDATE SET timestamp = MAX(timestamp, excluded.timestamp)`),
     };
@@ -150,7 +166,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         const area = (task.area && areaByName(task.area, list)) || findArea(task.task_text, list);
         // The machine as said ("S3"), else the short name of the place ("6T").
         const machine = task.machine || (area ? shortAreaName(area.name) : '');
-        return { area, title: buildTitle(new Date(task.assigned_at), task.task_text, machine, task.id) };
+        return { area, title: buildTitle(new Date(task.assigned_at), task.task_text, machine, task) };
     }
 
     // A voice task that was read after it was made: its new text, or removed.
@@ -162,13 +178,86 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             } catch (error) {
                 if (error.status !== 404) throw error;
             }
-            log(`[Todoist] Removed ${taskNo(task.id)}: no work in the voice message`);
+            log(`[Todoist] Removed ${taskNo(task)}: no work in the voice message`);
         } else {
             const { title } = placeOf(task);
             await todoist.updateTask(id, { title, dueDate: task.due_date, responsibleUid: assigneeId(task.assignee) });
-            log(`[Todoist] Changed ${taskNo(task.id)} to the words of the voice message: ${title}`);
+            log(`[Todoist] Changed ${taskNo(task)} to the words of the voice message: ${title}`);
         }
         sql.doneRename.run(task.id);
+    }
+
+    // The Todoist description: who gave the work, and for a rework whose work did not hold.
+    function describe(task, voice) {
+        const from = voice?.sender || task.assigned_by;
+        const old = task.rework_from && sql.byId.get(task.rework_from);
+        const rework = old && `Rework of ${taskNo(old)}${old.completed_by ? `, done by ${old.completed_by}` : ''}`;
+        return [from && `From ${from}`, rework].filter(Boolean).join('\n');
+    }
+
+    // The machine of a task, to compare two tasks: its Todoist header, else the machine said.
+    function machineKey(task) {
+        const { area } = placeOf(task);
+        return area ? `area:${area.id}` : task.machine ? `said:${String(task.machine).toLowerCase()}` : null;
+    }
+
+    // A new task for the same machine and the same problem as a task completed in
+    // the last 7 days: the work did not hold, so it is a rework of that task.
+    function linkReworks() {
+        for (const task of sql.reworkUnchecked.all()) {
+            sql.setReworkChecked.run(task.id);
+            const key = machineKey(task);
+            if (!key) continue;
+            const at = new Date(task.assigned_at);
+            const { area } = placeOf(task);
+            const skip = area ? areaWords(area.name) : String(task.machine || '').toLowerCase().split(/\W+/);
+            const old = sql.doneBetween.all(new Date(at - REWORK_DAYS * DAY).toISOString(), task.assigned_at)
+                .filter((t) => t.id !== task.id && machineKey(t) === key && sameProblem(t.task_text, task.task_text, skip))
+                .at(-1);
+            if (old) makeRework(task, old);
+        }
+    }
+
+    // Marks a task as the next rework of old ("35-1", "35-2"...).
+    function makeRework(task, old) {
+        const root = Number(old.rework_of) || old.id;
+        const no = (sql.lastRework.get(root)?.n || 0) + 1;
+        sql.setRework.run(root, no, old.id, old.area, old.machine, task.id);
+        const made = sql.byId.get(task.id);
+        log(`[Rework] ${taskNo(made)} for ${made.assignee}: the work of ${taskNo(old)} (done by ${old.completed_by || old.assignee}) did not hold: ${made.task_text}`);
+    }
+
+    // "35 rework", or "rework" as a reply to a completed task: the same problem came
+    // back. A new task "35-1" is made, for the person tagged, else for the same person.
+    function useRework(message, at) {
+        const ref = parseRework(message.body);
+        let old = null;
+        if (ref) {
+            old = ref.sub ? sql.byRework.get(ref.no, ref.sub) : sql.byId.get(ref.no);
+        } else if (message.quotedId && isReworkText(message.body)) {
+            const { target } = resolveReply(message.groupId, message.quotedId);
+            const done = (target?.tasks || []).filter((t) => t.status === 'completed');
+            if (new Set(done.map((t) => t.item)).size > 1) {
+                log(`[Rework] For which task? Send the ID with it, for example ${taskNo(done[0])} rework. Tasks: ${done.map((t) => taskNo(t)).join(', ')}`);
+                return true;
+            }
+            old = done[0] || null;
+        }
+        if (!old) return false;
+        if (old.status !== 'completed') {
+            log(`[Rework] ${taskNo(old)} is ${old.status === 'pending' ? 'still open' : old.status}, so it is no rework: ${old.task_text}`);
+            return true;
+        }
+        const parsed = parseTask(message.body, people, message.mentions, at);
+        const names = parsed ? parsed.assignees.map((p) => p.name) : people.some((p) => p.name === old.assignee) ? [old.assignee] : [];
+        if (names.length === 0) {
+            log(`[Rework] ${taskNo(old)}: who does it? Tag the person, for example ${taskNo(old)} rework @name`);
+            return true;
+        }
+        const due = parsed?.hasDate ? parsed.dueDate : nextDay(at);
+        for (const name of names) sql.insert.run(message.id, message.groupId, name, old.task_text, at.toISOString(), due, message.sender);
+        for (const task of sql.ofMessage.all(message.groupId, message.id)) if (!task.rework_of) makeRework(task, old);
+        return true;
     }
 
     async function syncTask(task) {
@@ -181,7 +270,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             const details = {
                 title,
                 // Who gave the work (text or voice message).
-                ...((voice?.sender || task.assigned_by) && { description: `From ${voice?.sender || task.assigned_by}` }),
+                ...(describe(task, voice) && { description: describe(task, voice) }),
                 sectionId: person.section,
                 dueDate: task.due_date,
                 label: task.assignee,
@@ -221,6 +310,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
     // Sends everything that Todoist does not have yet. Failed items stay in
     // SQLite and are tried again on the next call.
     async function sync() {
+        linkReworks();
         for (const task of sql.renames.all()) {
             try {
                 await renameTask(task);
@@ -260,7 +350,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         const person = personOf(uid) || (isUsual ? usual.person : null);
         if (!person || (isUsual && !task.todoist_uid)) return;
         sql.setOwner.run(person, uid, task.id);
-        if (person !== task.assignee) log(`[Todoist] ${taskNo(task.id)} moved from ${task.assignee} to ${person}: ${task.task_text}`);
+        if (person !== task.assignee) log(`[Todoist] ${taskNo(task)} moved from ${task.assignee} to ${person}: ${task.task_text}`);
     }
 
     // The target in Todoist: the IDD written in the task, else its due date there.
@@ -293,11 +383,11 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
                 const newDue = target || known.due_date;
                 if (known.status === 'pending' && (newDue !== known.due_date || newText !== known.task_text)) {
                     sql.setTarget.run(newDue, newText, known.id);
-                    if (newDue !== known.due_date) log(`[Todoist] ${taskNo(known.id)} target ${known.due_date} -> ${newDue}: ${newText}`);
+                    if (newDue !== known.due_date) log(`[Todoist] ${taskNo(known)} target ${known.due_date} -> ${newDue}: ${newText}`);
                 }
                 if (known.status === 'pending' && (Number(known.priority) || null) !== priority) {
                     sql.setPriority.run(priority, String(t.id));
-                    log(`[Todoist] ${taskNo(known.id)} ${priority ? `is P${priority}, finish first` : 'has no priority now'}: ${newText}`);
+                    log(`[Todoist] ${taskNo(known)} ${priority ? `is P${priority}, finish first` : 'has no priority now'}: ${newText}`);
                 }
                 followOwner(known, String(t.responsible_uid || ''), personOf, usual);
                 continue;
@@ -316,15 +406,14 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
 
     // "01s" / "01c" in a message, alone or as a reply. True if one was used.
     function useIdCodes(message, at) {
-        const found = parseIdCodes(message.body)
-            .map((c) => ({ ...c, task: sql.byId.get(c.no) }))
-            .filter((c) => c.task);
-        for (const { kind, no } of found) startOrFinish(sql.byId.get(no), kind, message, at);
+        const find = (c) => (c.sub ? sql.byRework.get(c.no, c.sub) : sql.byId.get(c.no));
+        const found = parseIdCodes(message.body).filter(find);
+        for (const code of found) startOrFinish(find(code), code.kind, message, at);
         return found.length > 0;
     }
 
     function startOrFinish(task, kind, message, at) {
-        const no = taskNo(task.id);
+        const no = taskNo(task);
         if (task.status !== 'pending') {
             log(`[ID] ${no} is already ${task.status}: ${task.task_text}`);
         } else if (kind === 'done' && !task.started_at) {
@@ -384,7 +473,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             }
             const task = taskInText(message.quotedText);
             if (task) {
-                log(`[Reply] "${message.body.trim()}" from ${message.sender} answers a message with the text of task ${taskNo(task.id)}`);
+                log(`[Reply] "${message.body.trim()}" from ${message.sender} answers a message with the text of task ${taskNo(task)}`);
                 startOrFinish(task, kind, message, at);
                 return true;
             }
@@ -395,7 +484,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         sql.addLink.run(message.groupId, message.id, rootId);
         // More than one task in that message (a list, the photo): which one is not known.
         if (new Set(target.tasks.map((t) => t.item)).size > 1) {
-            const ids = target.tasks.map((t) => taskNo(t.id)).join(', ');
+            const ids = target.tasks.map((t) => taskNo(t)).join(', ');
             log(`[Reply] "${message.body.trim()}" is for which task? Send the ID with it. Tasks: ${ids}`);
             return true;
         }
@@ -495,7 +584,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             names.forEach((name, k) => {
                 if (i === 0 && k === 0 && waitTask) {
                     sql.fillWaitTask.run(task.text, name, dueDate, waitTask.id);
-                    log(`[Voice] ${taskNo(waitTask.id)} is read now: ${task.text}`);
+                    log(`[Voice] ${taskNo(waitTask)} is read now: ${task.text}`);
                 } else {
                     sql.insert.run(placeId(messageId, i), groupId, name, task.text, voice.sent_at, dueDate, voice.sender);
                 }
@@ -515,7 +604,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
             sql.keepWaitTask.run(waitTask.id); // no words, but people used it: it stays
         } else if (tasks.length === 0 && waitTask) {
             sql.dropWaitTask.run(waitTask.id);
-            log(`[Voice] ${taskNo(waitTask.id)} is removed: no work in the voice message`);
+            log(`[Voice] ${taskNo(waitTask)} is removed: no work in the voice message`);
         }
         const status = waiting ? 'waiting' : tasks.length > 0 ? 'done' : 'other';
         sql.voiceStatus.run(status, groupId, messageId);
@@ -532,7 +621,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         sql.insert.run(messageId, groupId, defaultPerson, text, voice.sent_at, nextDay(new Date(voice.sent_at)), voice.sender);
         sql.markWaitTask.run(groupId, messageId, defaultPerson);
         const task = sql.waitTaskOf.get(groupId, messageId);
-        if (task) log(`[Voice] Gemini is busy, so task ${taskNo(task.id)} is made now. Its words come when Gemini reads it.`);
+        if (task) log(`[Voice] Gemini is busy, so task ${taskNo(task)} is made now. Its words come when Gemini reads it.`);
     }
 
     async function analyzeVoice(voice) {
@@ -704,6 +793,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], assig
         if (isPhotoCaption(message.body)) return; // linked when it was sent
         if (useIdCodes(message, at)) return;
         if (useReplyCode(message, at)) return;
+        if (useRework(message, at)) return;
         const { rootId, target, direct } = resolveReply(message.groupId, message.quotedId);
         const numbers = parseDoneNumbers(message.body);
         const done = isCompletion(message.body) || numbers?.length > 0;
