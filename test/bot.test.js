@@ -981,7 +981,7 @@ test('rework: the same problem again becomes 35-1, also in the marks', async () 
     await tracker.handle(msg('m7', 'same problem again @RK', 30, 'm4'));
     assert.deepEqual([row(3).rework_of, row(3).rework_no, row(3).rework_from, row(3).assignee], [1, 2, 2, 'RK']);
 
-    // Not said: the bot finds it, the same machine and problem within 7 days.
+    // Not said: the bot finds it, the same machine and problem, at any time.
     await tracker.handle(msg('m8', '@VT 6T pump leaking', 40));
     assert.deepEqual([row(4).rework_of, row(4).rework_no, row(4).rework_from], [1, 3, 2]);
     // Another problem of the machine is no rework.
@@ -990,6 +990,11 @@ test('rework: the same problem again becomes 35-1, also in the marks', async () 
     // A task still open cannot have a rework.
     await tracker.handle(msg('m10', '05 rework', 42));
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM tasks').get().n, 5);
+    // A month later it is still a rework, and the number goes up.
+    await tracker.handle(msg('m12', '01-3s', 43));
+    await tracker.handle(msg('m13', '01-3c', 44));
+    await tracker.handle(msg('m14', '@VT 6T pump leak again', 24 * 30));
+    assert.deepEqual([row(6).rework_of, row(6).rework_no, row(6).rework_from], [1, 4, 4]);
 
     const { weekWork, weekOf } = require('../src/marks');
     const tasks = db.prepare('SELECT * FROM tasks').all();

@@ -34,8 +34,6 @@ const { areaByName, findArea, shortAreaName, areaWords } = require('./areas');
 const MINUTE = 60000;
 const NAME_AFTER_VOICE = 5 * MINUTE;
 const VOICE_MAX_AGE = 7 * 24 * 60 * MINUTE;
-const DAY = 24 * 60 * MINUTE;
-const REWORK_DAYS = 7; // the same problem again within this time is a rework
 const MESSAGE_DAYS = 60; // messages kept for the app's WhatsApp page
 
 // The main logic. It receives plain message objects, so it can be tested
@@ -203,17 +201,16 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
         return area ? `area:${area.id}` : task.machine ? `said:${String(task.machine).toLowerCase()}` : null;
     }
 
-    // A new task for the same machine and the same problem as a task completed in
-    // the last 7 days: the work did not hold, so it is a rework of that task.
+    // A new task for the same machine and the same problem as a task completed
+    // before (at any time): the work did not hold, so it is a rework of that task.
     function linkReworks() {
         for (const task of sql.reworkUnchecked.all()) {
             sql.setReworkChecked.run(task.id);
             const key = machineKey(task);
             if (!key) continue;
-            const at = new Date(task.assigned_at);
             const { area } = placeOf(task);
             const skip = area ? areaWords(area.name) : String(task.machine || '').toLowerCase().split(/\W+/);
-            const old = sql.doneBetween.all(new Date(at - REWORK_DAYS * DAY).toISOString(), task.assigned_at)
+            const old = sql.doneBetween.all('', task.assigned_at)
                 .filter((t) => t.id !== task.id && machineKey(t) === key && sameProblem(t.task_text, task.task_text, skip))
                 .at(-1);
             if (old) makeRework(task, old);
