@@ -508,12 +508,23 @@ ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/t
         const id = (category) => category.toLowerCase().replace(/[^a-z0-9]+/g, '-');
         const link = (r) => tasksLink({ area: r.name, days: 'all' });
         const about = (g) => [g.open ? `${g.open} open` : 'No open work', g.overdue && `${g.overdue} overdue`].filter(Boolean).join(' · ');
+        // One line for each machine: its name, overdue, and the open tasks.
+        const line = (r) => html`<li><a class="row mrow ${r.overdue ? 'late' : r.open ? 'busy' : 'free'}" href="${link(r)}"><span class="dot" aria-hidden="true"></span>
+<span class="mname">${r.name}</span>${r.overdue ? html`<span class="pill overdue">${r.overdue} overdue</span>` : ''}<b class="count" aria-label="${r.open} open">${r.open}</b></a></li>`;
+        const shown = groups.filter((g) => g.rows.length);
+        const empty = groups.filter((g) => !g.rows.length).map((g) => g.category);
         return view(html`<div class="head"><h1>Machines</h1></div>
-<nav class="chips" aria-label="Department">${groups.map((g) => html`<a href="#${id(g.category)}">${g.category}${g.open ? html` <b>${g.open}</b>` : ''}</a>`)}</nav>
-${groups.map((g) => html`<section id="${id(g.category)}"><div class="title"><h2>${g.category}</h2><span class="soft small">${g.rows.length ? about(g) : ''}</span></div>
-${g.rows.length === 0 ? html`<p class="empty">No machines added yet.</p>` : html`<div class="machines" tabindex="0" role="group" aria-label="${g.category}">${g.rows.map((r, i) => html`<a class="machine ${r.overdue ? 'late' : r.open ? '' : 'free'}" href="${link(r)}"><span class="name">${r.open ? html`<i class="rank">${i + 1}</i>` : ''}${r.name}</span>
-<b>${r.open}</b><span class="soft">open${r.overdue ? html` · <span class="bad">${r.overdue} overdue</span>` : ''}</span></a>`)}</div>`}</section>`)}
-<p class="soft small foot">Number 1 has the most open work. Swipe left to see more machines. Press a machine to see its tasks.</p>`, user, { active: 'machines', title: 'Machines' });
+<nav class="chips" aria-label="Department">${shown.map((g) => html`<a href="#${id(g.category)}">${g.category}${g.open ? html` <b>${g.open}</b>` : ''}</a>`)}</nav>
+<p class="soft small mkey"><span><span class="dot late"></span> Overdue</span><span><span class="dot busy"></span> Open work</span><span><span class="dot"></span> No work</span><span>Number: open tasks</span></p>
+${shown.map((g) => {
+    const busy = g.rows.filter((r) => r.open);
+    const free = g.rows.filter((r) => !r.open);
+    return html`<section id="${id(g.category)}"><div class="title"><h2>${g.category}</h2><span class="soft small">${about(g)}</span></div>
+${busy.length ? html`<ul class="list mlist">${busy.map(line)}</ul>` : ''}
+${free.length ? html`<details class="mfree"><summary class="soft small">${free.length} ${free.length === 1 ? 'machine' : 'machines'} with no open work</summary><ul class="list mlist">${free.map(line)}</ul></details>` : ''}</section>`;
+})}
+${empty.length ? html`<p class="soft small foot">No machines added yet: ${empty.join(', ')}.</p>` : ''}
+<p class="soft small foot">Most open work first. Press a machine to see its tasks.</p>`, user, { active: 'machines', title: 'Machines' });
     }
 
     function reportsPage(user, askedPeriod) {

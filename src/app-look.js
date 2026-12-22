@@ -90,6 +90,16 @@ main { padding: 30px 32px 48px; max-width: 1120px; }
 .msg.k-bad .did span { color: var(--red-text); } .msg.k-wait .did span { color: var(--warn); }
 .sign.whatsapp { background: #17845a; }
 
+/* Machines: a plain list under each department. */
+.mlist .mrow { min-height: 52px; padding: 10px 16px; gap: 12px; }
+.mrow .mname { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.mrow .count { align-self: center; margin: 0; line-height: 1.35; flex: none; min-width: 34px; padding: 3px 10px; border-radius: 99px; background: var(--card2); text-align: center; font-size: 1rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.mrow.busy .count { background: var(--main); color: #fff; } .mrow.late .count { background: var(--warn); color: #1a1205; }
+.mrow.free { opacity: .7; } .mrow.free .count { color: var(--soft); }
+.dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #3a3a42; }
+.mrow.busy .dot, .dot.busy { background: var(--main); } .mrow.late .dot, .dot.late { background: var(--warn); }
+.mkey { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 2px 0 14px; } .mkey > span { white-space: nowrap; }
+.mfree { margin: -4px 0 12px; } .mfree > summary { padding: 0 4px; }
 /* Machines under their department: one row that scrolls left and right. */
 .machines { display: flex; gap: 10px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #3a3a42 transparent; padding-bottom: 6px; }
 .machines .machine { flex: 0 0 158px; scroll-snap-align: start; }
