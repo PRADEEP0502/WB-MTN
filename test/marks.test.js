@@ -292,6 +292,11 @@ test('credit goes to the team member who finished the task', (t) => {
     assert.equal(taskMs(sunday), 4.5 * 3600000);
     const waited = { assigned_at: '2026-12-14T19:00:00', completed_at: '2026-12-15T09:00:00' };
     assert.equal(taskMs(waited), 2 * 3600000);
+    // Without S: given in the evening and done in the morning waited the night.
+    const overnight = { assigned_at: '2026-12-21T19:29:00', completed_at: '2026-12-22T07:22:00' };
+    assert.equal(taskMs(overnight), 31 * 60000);
+    const nightOnly = { assigned_at: '2026-12-21T22:00:00', completed_at: '2026-12-21T23:30:00' };
+    assert.equal(taskMs(nightOnly), 1.5 * 3600000);
 });
 
 test('the WhatsApp page shows each message and what the bot did', async (t) => {

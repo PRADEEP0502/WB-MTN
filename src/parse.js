@@ -192,14 +192,31 @@ function officeMs(from, to, hours = officeHours()) {
 // Sunday shift): S at 10 pm and C at 1 am took 3 hours.
 const ONE_GO_MS = 12 * 3600000;
 
+// True if a shift change (the start or end of office hours, 8 am or 8 pm) is
+// between the two times.
+function crossesShift(from, to, hours = officeHours()) {
+    const start = new Date(from);
+    const end = new Date(to);
+    for (let day = new Date(start.getFullYear(), start.getMonth(), start.getDate()); day < end;
+        day = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)) {
+        for (const minute of [hours.start, hours.end]) {
+            const change = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, minute);
+            if (change > start && change < end) return true;
+        }
+    }
+    return false;
+}
+
 // How long a completed task took. From the start ("01s") to the end; without a
 // start, from when the task was given. Up to 12 hours: the real time. Longer: it
 // waited, so only office time counts (a task given at 7 pm and done at 9 am the
-// next day took 2 hours).
+// next day took 2 hours). Without a start, a task that went over a shift change
+// (8 pm or 8 am) also waited: given at 7:30 pm and done at 7:20 am is 30 minutes.
 function taskMs(task) {
     const from = task.started_at || task.assigned_at;
     const real = new Date(task.completed_at) - new Date(from);
-    return real >= 0 && real <= ONE_GO_MS ? real : officeMs(from, task.completed_at);
+    const oneGo = real >= 0 && real <= ONE_GO_MS && (task.started_at || !crossesShift(from, task.completed_at));
+    return oneGo ? real : officeMs(from, task.completed_at);
 }
 
 // "<assign date>, <task text>, <target date>". Todoist allows 500 characters.
