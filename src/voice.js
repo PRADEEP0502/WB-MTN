@@ -11,7 +11,12 @@ const DEFAULT_MODEL = 'gemini-4-hydrogen';
 // has its own daily limit). 3.8-flash was tested with real Tamil messages.
 // Do not use the smaller gemini-3.5-flash-lite: it invented wrong machine names.
 // gemini-4-carbon and gemini-4-neon have no free limit.
-const BACKUP_MODELS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash'];
+// The last ones were added later, for more free voice messages a day; a backup
+// that cannot do this work (error 400 or 404) is left out for a day.
+const BACKUP_MODELS = [
+    'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash',
+    'gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-omni-1.2-flash', 'gemini-omni-1.1-flash',
+];
 const LIMIT_MS = 90000;
 const HOUR = 3600000;
 
@@ -202,7 +207,10 @@ function createVoiceReader({ apiKey, model = DEFAULT_MODEL, words = [], people, 
             try {
                 return await ask(name, audio, info);
             } catch (error) {
-                if (!isBusy(error)) throw error;
+                // A backup model that does not take this request: try the next one.
+                const unfit = name !== model && error.status === 400 && !/api.?key/i.test(error.message);
+                if (unfit) error.rest = 24 * HOUR;
+                if (!isBusy(error) && !unfit) throw error;
                 if (error.rest) restUntil.set(name, Date.now() + error.rest);
                 lastError = error;
             }

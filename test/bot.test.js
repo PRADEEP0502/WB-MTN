@@ -501,14 +501,14 @@ test('voice: a model whose free limit is over rests till Google opens it', async
     const ask = () => read({ data: '', mimetype: 'audio/ogg' }, { sentAt: assigned, isReply: false });
     const before = Date.now();
     const error = await ask().catch((e) => e);
-    assert.equal(asked.length, 5); // every model asked once
+    assert.equal(asked.length, 9); // every model asked once
     assert.match(error.message, /429 \(free plan limit/);
     const wait = error.retryAt - before;
     assert.ok(wait >= 9005500 && wait < 9005500 + 5000, String(wait));
     // Now no model is asked at all, and checkOpen says the same.
     await assert.rejects(ask(), /opens again/);
     assert.throws(() => read.checkOpen(), /opens again/);
-    assert.equal(asked.length, 5);
+    assert.equal(asked.length, 9);
 });
 
 test('voice: when Gemini is closed for the day, the voice message waits till it opens', async () => {
