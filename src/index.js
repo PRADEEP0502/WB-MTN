@@ -9,6 +9,7 @@ const { createTodoist } = require('./todoist');
 const { createTracker } = require('./tracker');
 const { createClient, startClient, closeClient } = require('./wa-client');
 const { toPlainMessage, downloadVoice, groupIdOf } = require('./wa-message');
+const { saveVoice, loadVoice, removeOldVoices } = require('./voice-files');
 const { createVoiceReader } = require('./voice');
 const { createPendingPhoto } = require('./pending-photo');
 const { allowPhotoTo } = require('./read-only');
@@ -100,7 +101,12 @@ async function main() {
         const askGemini = createVoiceReader({ ...gemini, people, areas });
         readVoice = async (voiceId, info) => {
             askGemini.checkOpen(); // no download while Gemini cannot read it
-            return askGemini(await downloadVoice(client, voiceId), info);
+            let audio = loadVoice(info.messageId);
+            if (!audio) {
+                audio = await downloadVoice(client, voiceId);
+                keepVoice(info.messageId, audio);
+            }
+            return askGemini(audio, info);
         };
     } else {
         console.log('GEMINI_API_KEY is empty in .env, so voice messages are not analyzed.');
@@ -141,11 +147,28 @@ async function main() {
         remember.run(id, startedAt);
     }
 
+    function keepVoice(messageId, media) {
+        try {
+            saveVoice(messageId, media);
+        } catch (error) {
+            console.error('[Voice] Could not save the voice file:', error.message);
+        }
+    }
+
     const handled = new Set();
     const groupNames = new Map(); // for the app's WhatsApp page
     async function handle(msg) {
         if (handled.has(msg.id.id)) return;
         const message = await toPlainMessage(client, msg, people, senderNames);
+        // The sound is saved at once, so it can be read later without WhatsApp.
+        if (message.voiceId && !loadVoice(message.id)) {
+            try {
+                const media = await msg.downloadMedia();
+                if (media?.data) keepVoice(message.id, media);
+            } catch (error) {
+                console.error('[Voice] Could not download the voice message:', error.message);
+            }
+        }
         await tracker.handle({ ...message, groupName: groupNames.get(message.groupId) || null });
         handled.add(msg.id.id);
     }
@@ -203,7 +226,22 @@ async function main() {
         tracker.logOverdue();
         // Messages from the offline time can arrive a little late. Look once more.
         setTimeout(() => enqueue(catchUp), 60000);
+        enqueue(saveWaitingVoices);
     });
+
+    // Voice messages that are not read yet and have no saved sound (from before
+    // the sound was saved): saved now.
+    async function saveWaitingVoices() {
+        const rows = db.prepare("SELECT wa_msg_id, full_id FROM voice WHERE status IN ('new', 'waiting')").all();
+        for (const v of rows) {
+            if (loadVoice(v.wa_msg_id)) continue;
+            try {
+                keepVoice(v.wa_msg_id, await downloadVoice(client, v.full_id));
+            } catch (error) {
+                console.error('[Voice] Could not download the voice message:', error.message);
+            }
+        }
+    }
 
     let ready = false;
     client.once('ready', () => {
@@ -271,6 +309,7 @@ async function main() {
         await enqueue(() => tracker.checkTodoist());
         await loadAreas();
         tracker.logOverdue();
+        removeOldVoices();
     });
     // WhatsApp sometimes does not tell us about a new message (seen with messages
     // from the phone of the same number). So the latest messages are also read

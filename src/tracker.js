@@ -39,7 +39,7 @@ const MESSAGE_DAYS = 60; // messages kept for the app's WhatsApp page
 // The main logic. It receives plain message objects, so it can be tested
 // without WhatsApp: { id, groupId, timestamp, body, sender, quotedId, mentions, voiceId }
 // person is the config.json name of the sender, if the sender's number is there.
-// readVoice(voiceId, { sentAt, isReply }) is empty when voice is not set up.
+// readVoice(voiceId, { sentAt, messageId, isReply }) is empty when voice is not set up.
 // areas() gives the machines and places from Todoist (see areas.js).
 // Only the caption check: pending-photo.js needs nothing from the tracker.
 const { isPhotoCaption } = require('./pending-photo');
@@ -632,6 +632,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
         try {
             answer = await readVoice(voice.full_id, {
                 sentAt,
+                messageId,
                 isReply: Boolean(resolveReply(groupId, voice.quoted_id).target),
             });
         } catch (error) {

@@ -1019,3 +1019,18 @@ test('SENDER_PLACES: work from the lab phone goes under its place', async () => 
     assert.deepEqual(made, ['mtn', 'p6', undefined]);
     assert.equal(db.prepare("SELECT area FROM tasks WHERE wa_msg_id = 'm1'").get().area, 'MTN');
 });
+
+test('voice files are saved, read back and removed after 60 days', () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { saveVoice, loadVoice, removeOldVoices } = require('../src/voice-files');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wbv-'));
+    saveVoice('3EB0/..AB', { data: Buffer.from('sound').toString('base64') }, dir);
+    assert.deepEqual(fs.readdirSync(dir), ['3EB0AB.ogg']);
+    assert.equal(Buffer.from(loadVoice('3EB0/..AB', dir).data, 'base64').toString(), 'sound');
+    assert.equal(loadVoice('nothing', dir), null);
+    removeOldVoices(Date.now() + 61 * 86400000, dir);
+    assert.deepEqual(fs.readdirSync(dir), []);
+    fs.rmSync(dir, { recursive: true });
+});
