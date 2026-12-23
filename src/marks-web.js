@@ -542,14 +542,15 @@ ${empty.length ? html`<p class="soft small foot">No machines added yet: ${empty.
 <p class="soft small foot">Most open work first. Press a machine to see its tasks.</p>`, user, { active: 'machines', title: 'Machines' });
     }
 
-    function reportsPage(user, askedPeriod) {
-        const period = Object.hasOwn(insights.REPORT_PERIODS, askedPeriod) ? askedPeriod : '7';
-        const d = insights.reportData(readTasks(), peopleOf(user), now(), period, readAreas());
+    function reportsPage(user, askedPeriod, at) {
+        const d = insights.reportData(readTasks(), peopleOf(user), now(), askedPeriod, readAreas(), at);
+        const { period } = d;
+        const yearly = period === 'year';
         const COLORS = { given: '#3987e5', done: '#199e70', late: '#d95926' };
         const legend = (items) => html`<ul class="legend">${items.map(([color, name]) => html`<li><i style="background:${color}"></i>${name}</li>`)}</ul>`;
-        const label = (x) => toShortDate(x.from).slice(0, 5);
-        const items = d.bars.map((x) => ({ label: label(x), faded: x.sunday, values: x }));
-        const weekly = insights.REPORT_PERIODS[period].size > 1;
+        const items = d.bars.map((x) => ({ label: x.label, faded: x.sunday || x.future, values: x }));
+        const rowName = (x) => (yearly ? `${x.label} ${x.from.slice(0, 4)}` : `${toShortDate(x.from)}${period === 'month' ? '' : ` ${x.label}`}`);
+        const go = (key, day) => `/charts?days=${key}${day ? `&at=${day}` : ''}`;
         const both = new Html(barChart({
             title: 'Tasks given and completed',
             items,
@@ -562,7 +563,7 @@ ${empty.length ? html`<p class="soft small foot">No machines added yet: ${empty.
             series: [{ key: 'onTime', name: 'On time', color: COLORS.done }, { key: 'late', name: 'Late', color: COLORS.late }],
         }));
         const change = d.done - d.doneBefore;
-        const compare = change === 0 ? 'The same as the time before' : `${Math.abs(change)} ${change > 0 ? 'more' : 'fewer'} than the time before`;
+        const compare = change === 0 ? `The same as last ${period}` : `${Math.abs(change)} ${change > 0 ? 'more' : 'fewer'} than last ${period}`;
         // One line with a bar for each: the longest bar is the most tasks.
         const lines = (list, picture, href) => {
             const max = Math.max(1, ...list.map((x) => x.done));
@@ -574,18 +575,19 @@ ${empty.length ? html`<p class="soft small foot">No machines added yet: ${empty.
         const { categories } = d;
 
         return view(html`<div class="head"><h1>Reports</h1></div>
-<nav class="chips" aria-label="Time">${Object.entries(insights.REPORT_PERIODS).map(([key, p]) => html`<a href="/charts?days=${key}" ${current(key === period)}>${p.name}</a>`)}</nav>
+<nav class="chips" aria-label="Time">${Object.entries(insights.REPORT_PERIODS).map(([key, p]) => html`<a href="${go(key)}" ${current(key === period)}>${p.name}</a>`)}</nav>
+<nav class="pager" aria-label="Choose the ${period}"><a href="${go(period, d.previousAt)}" aria-label="Last ${period}">${icon('back')}</a><div><b>${d.name}</b><span class="soft small">${toShortDate(d.since)} to ${toShortDate(d.today)}</span></div>${d.nextAt ? html`<a href="${go(period, d.nextAt)}" aria-label="Next ${period}">${icon('go')}</a>` : html`<span></span>`}</nav>
 <section class="card sum"><div class="sum-top">${ring(d.onTimePct ?? 0, 'On time')}<div><span class="soft">Completed</span><b class="huge">${d.done}</b><span class="soft small">${compare}</span></div></div>
 <ul class="facts"><li><b>${d.given}</b>Given</li><li><b>${d.done - d.onTime}</b>Completed late</li><li><b>${d.avgMs === null ? '-' : time(d.avgMs)}</b>Average time</li></ul></section>
 <div class="charts">
 <section class="card"><h2>Given and completed</h2>${legend([[COLORS.given, 'Given'], [COLORS.done, 'Completed']])}${both}</section>
 <section class="card"><h2>On time and late</h2>${legend([[COLORS.done, 'On time'], [COLORS.late, 'Late']])}${times}</section></div>
-<details class="filters"><summary>Show the numbers</summary><table><tr><th>${weekly ? 'Week from' : 'Day'}</th><th class="n">Given</th><th class="n">Completed</th><th class="n">On time</th><th class="n">Late</th></tr>
-${d.bars.map((x) => html`<tr><td>${toShortDate(x.from)}</td><td class="n">${x.given}</td><td class="n">${x.done}</td><td class="n">${x.onTime}</td><td class="n">${x.late}</td></tr>`)}</table></details>
+<details class="filters"><summary>Show the numbers</summary><table><tr><th>${yearly ? 'Month' : 'Day'}</th><th class="n">Given</th><th class="n">Completed</th><th class="n">On time</th><th class="n">Late</th></tr>
+${d.bars.filter((x) => !x.future).map((x) => html`<tr><td>${rowName(x)}</td><td class="n">${x.given}</td><td class="n">${x.done}</td><td class="n">${x.onTime}</td><td class="n">${x.late}</td></tr>`)}</table></details>
 ${d.done === 0 ? html`<div class="card none" style="margin-top:14px">Nothing completed in this time.</div>` : html`<div class="title"><h2>Team</h2></div>${lines(d.persons, true, (person) => tasksLink({ ...shared, person }))}
 ${categories.length > 1 ? html`<div class="title"><h2>Department</h2></div>${lines(categories, false, () => '/machines')}` : ''}
 <div class="title"><h2>Most work on</h2><a href="/machines">All machines</a></div>${lines(d.machines.slice(0, SHORT_LIST), false, (area) => tasksLink({ ...shared, area }))}`}
-<p class="soft small foot">${toShortDate(d.since)} to ${toShortDate(d.today)}. Number and bar: tasks completed, green on time, orange late. A task counts for the team member who finished it. Time: from start (S) to finish (C); up to 12 hours in full (night and Sunday shift too), longer only office hours.</p>`, user, { active: 'reports', title: 'Reports' });
+<p class="soft small foot">Number and bar: tasks completed, green on time, orange late. A task counts for the team member who finished it. Time: from start (S) to finish (C); up to 12 hours in full (night and Sunday shift too), longer only office hours. Without S, a task that went over 8 pm or 8 am counts only office hours.</p>`, user, { active: 'reports', title: 'Reports' });
     }
 
     // When the next pending photo goes: the next time in the list, Monday to Saturday.
@@ -748,7 +750,7 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
             if (url.pathname === '/marks') return send(200, marksPage(user, url.searchParams.get('week'), { show: url.searchParams.get('saved'), saved: url.searchParams.has('saved') }));
             if (url.pathname === '/tasks') return send(200, tasksPage(user, url.searchParams));
             if (url.pathname === '/machines') return send(200, machinesPage(user));
-            if (url.pathname === '/charts') return send(200, reportsPage(user, url.searchParams.get('days')));
+            if (url.pathname === '/charts') return send(200, reportsPage(user, url.searchParams.get('days'), url.searchParams.get('at')));
             if (url.pathname === '/photo') return send(200, photoPage(user));
             if (url.pathname === '/whatsapp') {
                 const chat = whatsappPage(user, url.searchParams);

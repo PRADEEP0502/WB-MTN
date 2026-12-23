@@ -187,8 +187,16 @@ test('the web page', async (t) => {
     assert.match(machines, /No machine/);
     const [, charts] = await boss.get('/charts');
     assert.match(charts, /<svg class="chart"/);
-    assert.match(charts, /16\.12: Given 1, Completed 0/);
+    assert.match(charts, /Wed: Given 1, Completed 0/);
+    assert.match(charts, /This week/);
     assert.equal((await boss.get('/charts?days=91'))[0], 200);
+    const [, lastMonth] = await boss.get('/charts?days=month&at=2026-11-05');
+    assert.match(lastMonth, /Nov 2026/);
+    assert.match(lastMonth, /days=month&[^"]*at=2026-10-01/); // last month
+    assert.match(lastMonth, /days=month&[^"]*at=2026-12-01/); // next month
+    const [, year] = await boss.get('/charts?days=year');
+    assert.match(year, /This year/);
+    assert.match(year, /Dec: Given 5, Completed 3/);
     assert.equal((await boss.get('/charts?days=constructor'))[0], 200);
     assert.equal(charts.includes('<script'), false);
     const [, photoPage] = await boss.get('/photo');
@@ -253,13 +261,19 @@ test('machines, task search and chart numbers', () => {
     assert.deepEqual(find('area=6T mechine'), ['overdue']);
     assert.deepEqual(find('area=6T machine'), ['overdue']); // written in another way
     assert.deepEqual(find('area=No machine&status=open'), ['open <b>']);
-    const d = insights.reportData(tasks, ['VT', 'RK'], now, '7', areas);
+    // This week: Monday 14 to Sunday 20. The days after today are empty.
+    const d = insights.reportData(tasks, ['VT', 'RK'], now, 'week', areas);
     assert.equal(d.bars.length, 7);
-    assert.deepEqual(d.bars.at(-3), { from: '2026-12-14', sunday: false, given: 2, done: 2, onTime: 1, late: 1 });
-    assert.equal(d.bars.at(-4).sunday, true);
-    assert.deepEqual([d.given, d.done, d.onTimePct, d.doneBefore], [4, 2, 50, 1]);
-    const month = insights.reportData(tasks, ['VT', 'RK'], now, '28', areas);
-    assert.deepEqual([month.bars.length, month.done, month.bars.reduce((s, b) => s + b.done, 0)], [4, 3, 3]);
+    assert.deepEqual(d.bars[0], { from: '2026-12-14', label: 'Mon', future: false, sunday: false, given: 2, done: 2, onTime: 1, late: 1 });
+    assert.deepEqual([d.bars[6].sunday, d.bars[6].future], [true, true]);
+    assert.deepEqual([d.name, d.given, d.done, d.onTimePct, d.doneBefore, d.previousAt, d.nextAt], ['This week', 3, 2, 50, 1, '2026-12-07', null]);
+    const lastWeek = insights.reportData(tasks, ['VT', 'RK'], now, 'week', areas, '2026-12-09');
+    assert.deepEqual([lastWeek.name, lastWeek.done, lastWeek.nextAt], ['Week from 07.12.26', 1, '2026-12-14']);
+    const month = insights.reportData(tasks, ['VT', 'RK'], now, 'month', areas);
+    assert.deepEqual([month.name, month.bars.length, month.done, month.bars.reduce((s, b) => s + b.done, 0)], ['This month', 31, 3, 3]);
+    const year = insights.reportData(tasks, ['VT', 'RK'], now, 'year', areas);
+    assert.deepEqual([year.bars.length, year.bars[11].label, year.bars[11].done, year.given], [12, 'Dec', 3, 5]);
+    assert.equal(insights.reportData(tasks, ['VT'], now, '7', areas).period, 'week'); // the old address
     assert.deepEqual(month.persons.map((p) => [p.name, p.done, p.onTimePct]), [['VT', 3, 67]]);
     assert.deepEqual(niceMax(0), { top: 4, step: 1 });
     assert.deepEqual(niceMax(7), { top: 8, step: 2 });

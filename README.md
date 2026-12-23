@@ -251,7 +251,7 @@ The page is made like a phone app. At the bottom are five buttons:
 - **S on a voice message makes it work:** when Gemini finds no task in a voice message but somebody replies to it with S, the words of the voice message become a task, started at that time.
 - **WhatsApp page** (More > WhatsApp, for the TL, MD and Admin): every group message with what the bot did. Green: a task was made. Blue: S or C was used. Orange: a voice message waits for Gemini. Red: needs a look, for example an S to a message that is not a task. Choose Today, Yesterday or Last 7 days, or only "Need a look". Messages are kept for 60 days.
 - **Machines:** every machine under its department: Dyeing, Finishing, Boiler, Lab, Tank Side, Gas Shed, Lot Section, EB Room, Office, Hostel, MD House, Others. Each department is a simple list, one line for each machine: its name, the overdue tasks and the number of open tasks (orange: overdue, red: open work). The machine with the most open work is first; machines with no open work are folded under "N machines with no open work". The department is the Todoist section with the same name (SOFTFLOW is Dyeing; a section with another name is under Others). To add a machine, add its header task (`* **NAME**`) in that section.
-- **Reports:** 7 days, 4 weeks or 3 months: tasks completed, on time and late, for the team, each department and the machines with the most work.
+- **Reports:** a week (Monday to Sunday), a month or a year, with arrows for the week, month or year before: tasks completed, on time and late, for the team, each department and the machines with the most work.
 - **More:** the pending photo, marks, the pending list for WhatsApp, and log out.
 
 A TL sees their team. A TM sees only their own tasks.

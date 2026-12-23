@@ -195,6 +195,9 @@ form.mark { display: grid; gap: 14px; border-top: 1px solid var(--line); padding
 .search { position: relative; } .search svg { position: absolute; left: 14px; top: 14px; width: 20px; height: 20px; color: var(--soft); }
 .search input { padding-left: 44px; margin: 0; background: var(--card); -webkit-appearance: none; appearance: none; }
 .chips { display: flex; gap: 8px; overflow-x: auto; margin: 12px -16px; padding: 0 16px; scrollbar-width: none; } .chips::-webkit-scrollbar { display: none; }
+.pager { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 8px; margin: 0 0 12px; }
+.pager > a { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 99px; background: var(--card); color: #fff; }
+.pager div { display: grid; text-align: center; } .pager b { font-size: 1.05rem; }
 .chips a { flex: none; padding: 8px 16px; border-radius: 99px; background: var(--card); color: #c9c9d1; font-size: .92rem; } .chips [aria-current] { background: var(--main); color: #fff; font-weight: 600; }
 details > summary { cursor: pointer; list-style: none; display: flex; align-items: center; justify-content: space-between; min-height: 44px; } summary::-webkit-details-marker { display: none; }
 details > summary::after { content: ""; width: 8px; height: 8px; border: solid var(--soft); border-width: 0 2px 2px 0; transform: rotate(45deg); margin: -4px 4px 0 12px; flex: none; transition: transform .15s; }

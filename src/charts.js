@@ -46,7 +46,7 @@ function barChart({ items, series, stacked = false, title }) {
         out.push(`<line x1="${PAD.left}" x2="${W - PAD.right}" y1="${num(y(v))}" y2="${num(y(v))}" class="grid${v === 0 ? ' base' : ''}"/>`);
         out.push(`<text x="${PAD.left - 8}" y="${num(y(v) + 4)}" class="axis" text-anchor="end">${v}</text>`);
     }
-    const every = items.length > 10 ? 2 : 1;
+    const every = items.length > 14 ? 2 : 1;
     items.forEach((it, i) => {
         const x0 = PAD.left + i * band;
         if (stacked) {

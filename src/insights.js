@@ -3,7 +3,7 @@
 // Numbers for the Machines, Tasks and Reports pages, worked out from the bot's
 // task table. Only tasks of the given people are used.
 
-const { toIsoDate, taskMs, taskNo } = require('./parse');
+const { toIsoDate, toShortDate, taskMs, taskNo } = require('./parse');
 const { addDays } = require('./marks');
 const { byPriority } = require('./list');
 const { areaKey, areaName, displayAreaName } = require('./areas');
@@ -105,20 +105,55 @@ function findTasks(tasks, people, filters, now) {
     return { total: found.length, rows: found.slice(0, MAX_ROWS) };
 }
 
-// One report: 7 bars of a day, 4 bars of a week or 13 bars of a week, up to today.
+// One report: a calendar week (a bar for each day), a month (a bar for each day)
+// or a year (a bar for each month). at: any date in it, 'YYYY-MM-DD'.
 const REPORT_PERIODS = {
-    7: { name: '7 days', bars: 7, size: 1 },
-    28: { name: '4 weeks', bars: 4, size: 7 },
-    91: { name: '3 months', bars: 13, size: 7 },
+    week: { name: 'Week' },
+    month: { name: 'Month' },
+    year: { name: 'Year' },
 };
+// The old addresses (/charts?days=7) still work.
+const OLD_PERIODS = { 7: 'week', 28: 'month', 91: 'year' };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const iso = (y, m, d) => toIsoDate(new Date(y, m, d));
 
-function reportData(tasks, people, now, period, areas = []) {
-    const { bars, size } = REPORT_PERIODS[period];
+// { from, to (not included), bars: [{ from, to, label }], name } of the period with day in it.
+function periodOf(period, day) {
+    const [y, m, d] = day.split('-').map(Number);
+    const date = new Date(y, m - 1, d);
+    if (period === 'year') {
+        return {
+            from: iso(y, 0, 1), to: iso(y + 1, 0, 1), name: String(y),
+            bars: MONTHS.map((label, i) => ({ from: iso(y, i, 1), to: iso(y, i + 1, 1), label })),
+        };
+    }
+    if (period === 'month') {
+        const days = new Date(y, m, 0).getDate();
+        return {
+            from: iso(y, m - 1, 1), to: iso(y, m, 1), name: `${MONTHS[m - 1]} ${y}`,
+            bars: Array.from({ length: days }, (_, i) => ({ from: iso(y, m - 1, i + 1), to: iso(y, m - 1, i + 2), label: String(i + 1) })),
+        };
+    }
+    const monday = addDays(day, -((date.getDay() + 6) % 7));
+    const bars = Array.from({ length: 7 }, (_, i) => {
+        const from = addDays(monday, i);
+        return { from, to: addDays(from, 1), label: DAYS[new Date(`${from}T00:00`).getDay()] };
+    });
+    return { from: monday, to: addDays(monday, 7), name: `Week from ${toShortDate(monday)}`, bars };
+}
+
+function reportData(tasks, people, now, askedPeriod, areas = [], at = null) {
+    const period = REPORT_PERIODS[askedPeriod] ? askedPeriod : OLD_PERIODS[askedPeriod] || 'week';
     const today = toIsoDate(now);
+    const day = /^\d{4}-\d\d-\d\d$/.test(at || '') && at <= today ? at : today;
+    const shown = periodOf(period, day);
+    const previous = periodOf(period, addDays(shown.from, -1));
     const list = mine(tasks, people);
     const done = list.filter(isDone);
-    const since = addDays(today, -bars * size + 1);
-    const before = addDays(since, -bars * size);
+    const since = shown.from;
+    const until = shown.to;
+    const inside = (date) => date >= since && date < until;
     const onTime = (tasksDone) => tasksDone.filter((t) => doneOn(t) <= t.due_date).length;
     const numbers = (tasksDone) => ({
         done: tasksDone.length,
@@ -137,22 +172,29 @@ function reportData(tasks, people, now, period, areas = []) {
         return [...groups].map(([name, part]) => ({ name, ...numbers(part) })).sort((a, b) => b.done - a.done || a.name.localeCompare(b.name));
     };
 
-    const recent = done.filter((t) => doneOn(t) >= since);
+    const recent = done.filter((t) => inside(doneOn(t)));
     const category = new Map(areas.map((a) => [machineKey(displayAreaName(a.name)), departmentOf(a.section)]));
+    const current = today >= since && today < until;
     return {
+        period,
+        name: current ? `This ${period}` : shown.name,
+        title: shown.name,
         since,
-        today,
-        given: list.filter((t) => givenOn(t) >= since).length,
+        today: current ? today : addDays(until, -1),
+        at: day,
+        previousAt: previous.from,
+        nextAt: shown.to <= today ? shown.to : null,
+        given: list.filter((t) => inside(givenOn(t))).length,
         ...numbers(recent),
-        doneBefore: done.filter((t) => doneOn(t) >= before && doneOn(t) < since).length,
-        bars: Array.from({ length: bars }, (_, i) => {
-            const from = addDays(since, i * size);
-            const to = addDays(from, size); // not included
+        doneBefore: done.filter((t) => doneOn(t) >= previous.from && doneOn(t) < previous.to).length,
+        bars: shown.bars.map(({ from, to, label }) => {
             const inBar = (date) => date >= from && date < to;
             const barDone = done.filter((t) => inBar(doneOn(t)));
             return {
                 from,
-                sunday: size === 1 && new Date(`${from}T00:00`).getDay() === 0,
+                label,
+                future: from > today,
+                sunday: period !== 'year' && new Date(`${from}T00:00`).getDay() === 0,
                 given: list.filter((t) => inBar(givenOn(t))).length,
                 done: barDone.length,
                 onTime: onTime(barDone),
