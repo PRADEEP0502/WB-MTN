@@ -191,14 +191,14 @@ const days = (n) => `${n} day${n === 1 ? '' : 's'}`;
 
 const workView = (work) => html`<ul class="facts">
 <li><b>${work.given}</b>New</li><li><b>${work.done}</b>Completed</li><li><b>${work.onTime}</b>On time</li>
-<li><b>${work.open}</b>Open</li><li><b>${work.overdue}</b>Overdue</li>
+<li><b>${work.open}</b>Pending</li><li><b>${work.overdue}</b>Overdue</li>
 <li><b>${work.avgMs === null ? '-' : time(work.avgMs)}</b>Average</li><li><b class="${work.rework.length ? 'bad' : ''}">${work.rework.length}</b>Rework</li></ul>
 ${work.rework.length === 0 ? '' : html`<details class="inner"><summary>Rework: the same problem came back (${work.rework.length})</summary><ul class="plain">${work.rework.map((r) => html`<li><a href="/task?id=${r.id}">${r.no}</a> ${r.text}
 <small>Done before in ${r.of} · came back ${toShortDate(r.date)}</small></li>`)}</ul></details>`}
 ${work.list.length === 0 ? '' : html`<details class="inner"><summary>Tasks of this week (${work.list.length})</summary><ul class="plain">${work.list.map((t) => html`<li>${t.text}
-<small>Target ${toShortDate(t.dueDate)} · <span class="${t.late ? 'bad' : ''}">${t.done ? (t.late ? 'Completed late' : 'Completed') : t.late ? 'Overdue' : 'Open'}</span>${t.done ? ` · ${time(t.ms)}` : ''}</small></li>`)}</ul></details>`}`;
+<small>Target ${toShortDate(t.dueDate)} · <span class="${t.late ? 'bad' : ''}">${t.done ? (t.late ? 'Completed late' : 'Completed') : t.late ? 'Overdue' : 'Pending'}</span>${t.done ? ` · ${time(t.ms)}` : ''}</small></li>`)}</ul></details>`}`;
 
-const workLine = (work) => [`${work.done} completed`, work.open && `${work.open} open`, work.overdue && `${work.overdue} overdue`, work.rework.length && `${work.rework.length} rework`]
+const workLine = (work) => [`${work.done} completed`, work.open && `${work.open} pending`, work.overdue && `${work.overdue} overdue`, work.rework.length && `${work.rework.length} rework`]
     .filter(Boolean).map((part) => part.replace(/ /g, '\u00a0')).join(' · '); // a line breaks only between the parts
 
 // A mark with its reason, in full and as a small box.
@@ -334,7 +334,7 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
         const teamRows = d.rows.filter((r) => ![user, OTHER_PERSON].includes(r.person) || r.open + r.doneWeek > 0);
 
         return view(html`<div class="head"><p class="soft" style="margin:0 0 2px">Good ${part}</p><h1>${user}</h1></div>
-<a class="hero" href="${openLink}"><span class="hero-in"><span>Open tasks<b>${t.open}</b></span>${t.onTimePct === null ? '' : ring(t.onTimePct, 'On time')}</span><small>${under}${icon('go')}</small></a>
+<a class="hero" href="${openLink}"><span class="hero-in"><span>Pending tasks<b>${t.open}</b></span>${t.onTimePct === null ? '' : ring(t.onTimePct, 'On time')}</span><small>${under}${icon('go')}</small></a>
 <div class="tiles">${tile(overdueLink, t.overdue, 'Overdue', t.overdue ? 'alert' : '')}${tile(t.dueToday ? '#today' : openLink, t.dueToday, 'Target today')}
 ${tile(t.doneToday ? '#completed' : doneLink, t.doneToday, 'Completed today', t.doneToday ? 'ok' : '')}${tile('/charts', t.doneWeek, 'Completed this week')}</div>
 ${t.open + t.doneToday === 0 ? html`<div class="card none" style="margin-top:14px">${icon('ok')}All work is completed.</div>` : ''}
@@ -344,7 +344,7 @@ ${section('today', 'Target today', d.dueToday, openLink)}
 ${section('overdue', 'Overdue', d.overdue, overdueLink)}
 ${section('completed', 'Completed today', d.doneToday, doneLink)}
 ${people.length < 2 ? '' : html`<section><div class="title"><h2>Team</h2></div><ul class="list">${teamRows.map((r) => html`<li><a class="row" href="${tasksLink({ person: r.person, days: 'all' })}">${avatar(r.person)}
-<div>${r.person}<small>${r.open} open · ${r.doneWeek} completed this week</small></div>${r.overdue ? html`<span class="pill overdue">${r.overdue} overdue</span>` : ''}${icon('go')}</a></li>`)}</ul></section>`}`, user, { active: 'home', title: 'Home', refresh: 60 });
+<div>${r.person}<small>${r.open} pending · ${r.doneWeek} completed this week</small></div>${r.overdue ? html`<span class="pill overdue">${r.overdue} overdue</span>` : ''}${icon('go')}</a></li>`)}</ul></section>`}`, user, { active: 'home', title: 'Home', refresh: 60 });
     }
 
     function morePage(user) {
@@ -374,7 +374,7 @@ ${people.length < 2 ? '' : html`<section><div class="title"><h2>Team</h2></div><
         };
         return view(html`<div class="head"><h1>More</h1></div>
 <section class="hero profile"><span class="who-am-i">${avatar(user, 'big')}<span><strong>${user}</strong>${roleName(opts)}</span></span>
-<ul><li><b>${own.open}</b>Open</li><li><b>${own.overdue}</b>Overdue</li><li><b>${own.doneWeek}</b>Completed this week</li></ul></section>
+<ul><li><b>${own.open}</b>Pending</li><li><b>${own.overdue}</b>Overdue</li><li><b>${own.doneWeek}</b>Completed this week</li></ul></section>
 ${group('Work', ['whatsapp', 'pending', 'photo'])}${group('Performance', ['marks', 'history'])}
 <div class="install"><div class="title"><h2>App</h2></div><div class="list"><details><summary class="row"><span class="sign phone">${icon('phone')}</span><div>Put the app on my phone<small>iPhone and Android</small></div></summary>
 <div class="inside"><h3>iPhone</h3><ol class="steps"><li>Open this page in <b>Safari</b></li><li>Press <b>Share</b></li><li>Press <b>Add to Home Screen</b></li></ol>
@@ -450,7 +450,7 @@ ${kinds.map((k) => markView(k === 'TL' ? 'TL mark' : person === user ? 'My mark'
         });
     }
 
-    const pill = (state, label) => html`<span class="pill ${state.replace(' ', '-')}">${label || state.replace('done', 'completed').replace(/^./, (c) => c.toUpperCase())}</span>`;
+    const pill = (state, label) => html`<span class="pill ${state.replace(' ', '-')}">${label || state.replace('done', 'completed').replace(/^open$/, 'pending').replace(/^./, (c) => c.toUpperCase())}</span>`;
     const when = (iso) => {
         if (!iso) return '-';
         const d = new Date(iso);
@@ -477,7 +477,7 @@ ${kinds.map((k) => markView(k === 'TL' ? 'TL mark' : person === user ? 'My mark'
         return view(html`<div class="head"><h1>Tasks</h1></div>
 <form method="get" action="/tasks"><input type="hidden" name="status" value="${f.status}">
 <div class="search">${icon('search')}<input type="search" name="q" value="${f.q}" placeholder="Task, person or machine" aria-label="Search" enterkeyhint="search"></div>
-<nav class="chips" aria-label="Status">${chip('all', 'All')}${chip('open', 'Open')}${chip('overdue', 'Overdue')}${chip('done', 'Completed')}</nav>
+<nav class="chips" aria-label="Status">${chip('all', 'All')}${chip('open', 'Pending')}${chip('overdue', 'Overdue')}${chip('done', 'Completed')}</nav>
 <details class="filters"><summary>${used.length ? `Filter: ${used.join(', ')}` : 'Filter'}</summary><div class="fields">
 <label>Person<select name="person">${opt('', 'Everybody', f.person)}${people.map((p) => opt(p, p, f.person))}</select></label>
 <label>Machine<select name="area">${opt('', 'All machines', f.area)}${areas.map((a) => opt(a, a, f.area))}</select></label>
@@ -513,7 +513,7 @@ ${t.started_at || done ? row('Started', t.started_at ? html`${when(t.started_at)
 ${!done && !t.started_at && t.early_c_by ? row('Not completed', html`<span class="bad">${t.early_c_by} sent C without S. First send ${taskNo(t)}s, then ${taskNo(t)}c.</span>`) : ''}
 ${done ? row('Completed on', when(t.completed_at)) : ''}
 ${done ? row('Completed by', t.completed_by || '-') : ''}
-${row(done ? 'Time taken' : 'Open for', `${time(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} `)}
+${row(done ? 'Time taken' : 'Pending for', `${time(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} `)}
 ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/task/${t.todoist_task_id}">Open in Todoist</a>` : 'Not in Todoist yet')}
 </dl>`, user, { active: 'tasks', title: `Task ${taskNo(t)}`, back });
     }
@@ -522,24 +522,24 @@ ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/t
         const groups = insights.machineGroups(readTasks(), peopleOf(user), now(), readAreas());
         const id = (category) => category.toLowerCase().replace(/[^a-z0-9]+/g, '-');
         const link = (r) => tasksLink({ area: r.name, days: 'all' });
-        const about = (g) => [g.open ? `${g.open} open` : 'No open work', g.overdue && `${g.overdue} overdue`].filter(Boolean).join(' · ');
+        const about = (g) => [g.open ? `${g.open} pending` : 'No pending work', g.overdue && `${g.overdue} overdue`].filter(Boolean).join(' · ');
         // One line for each machine: its name, overdue, and the open tasks.
         const line = (r) => html`<li><a class="row mrow ${r.overdue ? 'late' : r.open ? 'busy' : 'free'}" href="${link(r)}"><span class="dot" aria-hidden="true"></span>
-<span class="mname">${r.name}</span>${r.overdue ? html`<span class="pill overdue">${r.overdue} overdue</span>` : ''}<b class="count" aria-label="${r.open} open">${r.open}</b></a></li>`;
+<span class="mname">${r.name}</span>${r.overdue ? html`<span class="pill overdue">${r.overdue} overdue</span>` : ''}<b class="count" aria-label="${r.open} pending">${r.open}</b></a></li>`;
         const shown = groups.filter((g) => g.rows.length);
         const empty = groups.filter((g) => !g.rows.length).map((g) => g.category);
         return view(html`<div class="head"><h1>Machines</h1></div>
 <nav class="chips" aria-label="Department">${shown.map((g) => html`<a href="#${id(g.category)}">${g.category}${g.open ? html` <b>${g.open}</b>` : ''}</a>`)}</nav>
-<p class="soft small mkey"><span><span class="dot late"></span> Overdue</span><span><span class="dot busy"></span> Open work</span><span><span class="dot"></span> No work</span><span>Number: open tasks</span></p>
+<p class="soft small mkey"><span><span class="dot late"></span> Overdue</span><span><span class="dot busy"></span> Pending work</span><span><span class="dot"></span> No work</span><span>Number: pending tasks</span></p>
 ${shown.map((g) => {
     const busy = g.rows.filter((r) => r.open);
     const free = g.rows.filter((r) => !r.open);
     return html`<section id="${id(g.category)}"><div class="title"><h2>${g.category}</h2><span class="soft small">${about(g)}</span></div>
 ${busy.length ? html`<ul class="list mlist">${busy.map(line)}</ul>` : ''}
-${free.length ? html`<details class="mfree"><summary class="soft small">${free.length} ${free.length === 1 ? 'machine' : 'machines'} with no open work</summary><ul class="list mlist">${free.map(line)}</ul></details>` : ''}</section>`;
+${free.length ? html`<details class="mfree"><summary class="soft small">${free.length} ${free.length === 1 ? 'machine' : 'machines'} with no pending work</summary><ul class="list mlist">${free.map(line)}</ul></details>` : ''}</section>`;
 })}
 ${empty.length ? html`<p class="soft small foot">No machines added yet: ${empty.join(', ')}.</p>` : ''}
-<p class="soft small foot">Most open work first. Press a machine to see its tasks.</p>`, user, { active: 'machines', title: 'Machines' });
+<p class="soft small foot">Most pending work first. Press a machine to see its tasks.</p>`, user, { active: 'machines', title: 'Machines' });
     }
 
     function reportsPage(user, askedPeriod, at) {
