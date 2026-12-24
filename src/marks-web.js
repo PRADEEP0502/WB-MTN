@@ -526,19 +526,13 @@ ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/t
         // One line for each machine: its name, overdue, and the open tasks.
         const line = (r) => html`<li><a class="row mrow ${r.overdue ? 'late' : r.open ? 'busy' : 'free'}" href="${link(r)}"><span class="dot" aria-hidden="true"></span>
 <span class="mname">${r.name}</span>${r.overdue ? html`<span class="pill overdue">${r.overdue} overdue</span>` : ''}<b class="count" aria-label="${r.open} pending">${r.open}</b></a></li>`;
-        const shown = groups.filter((g) => g.rows.length);
-        const empty = groups.filter((g) => !g.rows.length).map((g) => g.category);
+        // Only machines with pending work are shown.
+        const shown = groups.filter((g) => g.open);
         return view(html`<div class="head"><h1>Machines</h1></div>
-<nav class="chips" aria-label="Department">${shown.map((g) => html`<a href="#${id(g.category)}">${g.category}${g.open ? html` <b>${g.open}</b>` : ''}</a>`)}</nav>
-<p class="soft small mkey"><span><span class="dot late"></span> Overdue</span><span><span class="dot busy"></span> Pending work</span><span><span class="dot"></span> No work</span><span>Number: pending tasks</span></p>
-${shown.map((g) => {
-    const busy = g.rows.filter((r) => r.open);
-    const free = g.rows.filter((r) => !r.open);
-    return html`<section id="${id(g.category)}"><div class="title"><h2>${g.category}</h2><span class="soft small">${about(g)}</span></div>
-${busy.length ? html`<ul class="list mlist">${busy.map(line)}</ul>` : ''}
-${free.length ? html`<details class="mfree"><summary class="soft small">${free.length} ${free.length === 1 ? 'machine' : 'machines'} with no pending work</summary><ul class="list mlist">${free.map(line)}</ul></details>` : ''}</section>`;
-})}
-${empty.length ? html`<p class="soft small foot">No machines added yet: ${empty.join(', ')}.</p>` : ''}
+${shown.length ? html`<nav class="chips" aria-label="Department">${shown.map((g) => html`<a href="#${id(g.category)}">${g.category} <b>${g.open}</b></a>`)}</nav>
+<p class="soft small mkey"><span><span class="dot late"></span> Overdue</span><span><span class="dot busy"></span> Pending work</span><span>Number: pending tasks</span></p>` : html`<section class="card"><p class="soft">No pending work on any machine.</p></section>`}
+${shown.map((g) => html`<section id="${id(g.category)}"><div class="title"><h2>${g.category}</h2><span class="soft small">${about(g)}</span></div>
+<ul class="list mlist">${g.rows.filter((r) => r.open).map(line)}</ul></section>`)}
 <p class="soft small foot">Most pending work first. Press a machine to see its tasks.</p>`, user, { active: 'machines', title: 'Machines' });
     }
 
