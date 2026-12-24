@@ -159,6 +159,10 @@ function openMarks(team, file = MARKS_FILE) {
             return pin;
         },
 
+        hasPin(name) {
+            return db.all('SELECT name FROM users WHERE name = ?', [name]).length > 0;
+        },
+
         checkPin(name, pin) {
             const user = team.has(name) && db.all('SELECT * FROM users WHERE name = ?', [name])[0];
             if (!user) return false;

@@ -218,11 +218,13 @@ Setup:
 
    People who must see everybody, for example the managing director, get a role: `"MD": { "role": "MD" }` or `"PRADEEP": { "role": "Admin" }`. Both see all tasks and all marks. They give no marks and have no tasks of their own here.
 
-2. Make a PIN for each person and give it only to them. Run it again if somebody forgets the PIN.
+2. Make a PIN for everybody at once. The login ID is the name in team.json (capitals do not matter); the password is the 6 number PIN. People who have a PIN already keep it. Give each PIN only to that person.
 
    ```
-   npm run pin -- VT
+   npm run pin -- --all
    ```
+
+   Somebody forgot the PIN, or a new person: `npm run pin -- VT`.
 
 3. Open the page in a second terminal, next to the bot:
 
