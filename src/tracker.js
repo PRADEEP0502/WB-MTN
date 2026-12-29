@@ -152,6 +152,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
         reworkUnchecked: db.prepare(`SELECT * FROM tasks WHERE todoist_task_id IS NULL AND rework_checked IS NULL
             AND rework_of IS NULL AND status = 'pending' AND voice_wait IS NULL ORDER BY id`),
         setReworkChecked: db.prepare("UPDATE tasks SET rework_checked = '1' WHERE id = ?"),
+        pendingOthers: db.prepare(`SELECT * FROM tasks WHERE status = 'pending' AND id != ? AND wa_msg_id != ?
+            AND voice_wait IS NULL ORDER BY id`),
         doneBetween: db.prepare(`SELECT * FROM tasks WHERE status = 'completed' AND completed_at BETWEEN ? AND ?
             ORDER BY completed_at`),
         seen: db.prepare(`INSERT INTO last_seen (group_id, timestamp) VALUES (?, ?)
@@ -203,8 +205,10 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
         return area ? `area:${area.id}` : task.machine ? `said:${String(task.machine).toLowerCase()}` : null;
     }
 
-    // A new task for the same machine and the same problem as a task completed
-    // before (at any time): the work did not hold, so it is a rework of that task.
+    // A new task for the same machine and the same problem:
+    // - the old task is still pending: it is said again, so no new task is made;
+    // - the old task was completed before (at any time): the work did not hold, so
+    //   it is a rework of that task.
     function linkReworks() {
         for (const task of sql.reworkUnchecked.all()) {
             sql.setReworkChecked.run(task.id);
@@ -212,6 +216,13 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
             if (!key) continue;
             const { area } = placeOf(task);
             const skip = area ? areaWords(area.name) : String(task.machine || '').toLowerCase().split(/\W+/);
+            const open = sql.pendingOthers.all(task.id, task.wa_msg_id)
+                .find((t) => machineKey(t) === key && sameProblem(t.task_text, task.task_text, skip));
+            if (open) {
+                sql.cancel.run(task.id);
+                log(`[Same task] Not made again: ${taskNo(open)} for ${open.assignee} is still pending: ${open.task_text}`);
+                continue;
+            }
             const old = sql.doneBetween.all('', task.assigned_at)
                 .filter((t) => t.id !== task.id && machineKey(t) === key && sameProblem(t.task_text, task.task_text, skip))
                 .at(-1);

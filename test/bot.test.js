@@ -989,10 +989,13 @@ test('rework: the same problem again becomes 35-1, also in the marks', async () 
     // A reply "again" to the task message of 01-1 makes 01-2, for the person tagged.
     await tracker.handle(msg('m7', 'same problem again @RK', 30, 'm4'));
     assert.deepEqual([row(3).rework_of, row(3).rework_no, row(3).rework_from, row(3).assignee], [1, 2, 2, 'RK']);
+    await tracker.handle(msg('m7s', '01-2s', 31));
+    await tracker.handle(msg('m7c', '01-2c', 32));
+    assert.equal(row(3).status, 'completed');
 
     // Not said: the bot finds it, the same machine and problem, at any time.
     await tracker.handle(msg('m8', '@VT 6T pump leaking', 40));
-    assert.deepEqual([row(4).rework_of, row(4).rework_no, row(4).rework_from], [1, 3, 2]);
+    assert.deepEqual([row(4).rework_of, row(4).rework_no, row(4).rework_from], [1, 3, 3]);
     // Another problem of the machine is no rework.
     await tracker.handle(msg('m9', '@VT 6T filter clean pannanum', 41));
     assert.equal(row(5).rework_of, null);
@@ -1004,12 +1007,18 @@ test('rework: the same problem again becomes 35-1, also in the marks', async () 
     await tracker.handle(msg('m13', '01-3c', 44));
     await tracker.handle(msg('m14', '@VT 6T pump leak again', 24 * 30));
     assert.deepEqual([row(6).rework_of, row(6).rework_no, row(6).rework_from], [1, 4, 4]);
+    // Said again while 05 is still pending: no new task, not in Todoist.
+    const made = titles().length;
+    await tracker.handle(msg('m15', '@VT 6T filter clean pannanum, still not done', 24 * 30 + 1));
+    assert.equal(row(7).status, 'cancelled');
+    assert.equal(row(7).rework_of, null);
+    assert.equal(titles().length, made);
 
     const { weekWork, weekOf } = require('../src/marks');
     const tasks = db.prepare('SELECT * FROM tasks').all();
     const work = weekWork(tasks, 'VT', weekOf(assigned), new Date(assigned.getTime() + 50 * 3600000));
-    assert.deepEqual(work.rework.map((r) => [r.no, r.of]), [['01-1', '01'], ['01-2', '01-1'], ['01-3', '01-1']]);
-    assert.equal(weekWork(tasks, 'RK', weekOf(assigned), new Date(assigned.getTime() + 50 * 3600000)).rework.length, 0);
+    assert.deepEqual(work.rework.map((r) => [r.no, r.of]), [['01-1', '01'], ['01-2', '01-1']]);
+    assert.deepEqual(weekWork(tasks, 'RK', weekOf(assigned), new Date(assigned.getTime() + 50 * 3600000)).rework.map((r) => [r.no, r.of]), [['01-3', '01-2']]);
 });
 
 test('SENDER_PLACES: work from the lab phone goes under its place', async () => {
