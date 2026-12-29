@@ -61,7 +61,11 @@ function buildPrompt(people, words, sentAt, isReply, areas = []) {
         '- tasks: one entry for each piece of work that the speaker wants done. Include work with no name too, for example "somebody bring the key". Empty if it is only talk, a question or a status update.',
         '- tasks.people: names from the list above, spelled exactly as in the list. If no name is spoken, or it is not clearly someone in the list, leave it empty. Never guess.',
         '- tasks.heard_name: the name as you heard it, or empty.',
-        '- tasks.text: the work in simple English, in one line, starting with the work. Also give every detail that was said: machine, place, company, numbers, and the problem or reason. Leave out the name of the person who must do it, the target date, polite words, and remarks about a photo. Do not add anything that was not said.',
+        '- tasks.text: in simple English, in one line, in this form: "<main subject>, <sub subject>".',
+        '  The main subject is the part of the machine or the thing the work is about, in 1 to 4 words, for example "Padder", "Motor", "Steam line", "Tube light", "Cabin key".',
+        '  The sub subject is the problem and the work, with every detail that was said: place, company, numbers, and the reason.',
+        '  Example: "Padder, dancing cylinder air regulator is not working, change it". Do not write the machine name in it (it goes in machine).',
+        '  Leave out the name of the person who must do it, the target date, polite words, and remarks about a photo. Do not add anything that was not said.',
         '- tasks.machine: the machine name or number as it was said, short, like "5T", "V3", "S3" or "Stenter 1". Empty if no machine is said.',
         '- tasks.due_date: the target date as YYYY-MM-DD, or empty if no date or day is spoken.',
         ...(areas.length

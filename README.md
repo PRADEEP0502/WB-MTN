@@ -131,7 +131,7 @@ Record a normal WhatsApp voice message in Tamil, English or both. Say the name, 
 
 > "VT, filter clean pannidu, naalaikulla"
 
-- The bot makes the Todoist task in English. The spoken words are in the task description, so you can check them.
+- The bot makes the Todoist task in English, in the same form as a written task: machine, location, main subject (the part, like Padder or Motor), sub subject (the problem and all details). Gemini is asked to write the work as "main subject, sub subject". The spoken words are in the task description, so you can check them.
 - If no date is spoken, the target is the next day.
 - If no known name is spoken, the bot waits. **Reply to the voice message** with `@VT` (or `@VT by 08.12.26`) and it makes the task. You can also send only `@VT` as the next message, within 5 minutes. The terminal shows the waiting messages every hour.
 - With `DEFAULT_PERSON=Name` in .env (a name in config.json), a voice message with no known name does not wait: its task goes to that person.
