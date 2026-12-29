@@ -592,7 +592,7 @@ test('machines: a task for a machine goes under it in Todoist', async () => {
     assert.deepEqual(where(), [['p6', 'sec-vt'], ['ps1', 'sec-vt'], [undefined, 'sec-vt']]);
     // Title: date, machine, work. No target date.
     assert.deepEqual(calls.map(([, d]) => d.title.replace(/^\d{2,}, \d\d\.\d\d\.\d\d, /, '').replace(/, IDD:$/, '')),
-        ['6T, change the belt', 'STENTER -1, stenter 1 chain oil', 'bring the key']);
+        ['6T, change the belt', 'STENTER -1, chain oil', 'bring the key']);
     // The machine as it was said comes before the place.
     await tracker.handle(say('v2', 1));
     assert.match(calls[3][1].title, /^04, \d\d\.\d\d\.\d\d, S3, fix the pipe leak behind S3, IDD:$/);
@@ -956,6 +956,13 @@ test('rework: the same problem again becomes 35-1, also in the marks', async () 
     assert.deepEqual(parseIdCodes('35-1s 07c'), [{ no: 35, sub: 1, kind: 'start' }, { no: 7, kind: 'done' }]);
     assert.equal(sameProblem('6T pump leak', '6T pump leaking again', ['6t']), true);
     assert.equal(sameProblem('6T machine check pannanum', '6T filter clean', ['6t']), false);
+    // One shared word in two long texts is two problems.
+    assert.equal(sameProblem('Source a new chemical pipe for Stenter 1 because the old one is leaking',
+        'Dismantle the motor gearbox and check because the top feeding roller is not rotating', ['stenter']), false);
+    assert.equal(sameProblem('motor not working', 'right motor not working', []), true);
+    const { buildTitle } = require('../src/parse');
+    assert.equal(buildTitle(new Date(2026, 11, 28, 10), 'Stenter 1, padder leak', 'Stenter 1', 5), '05, 28.12.26, Stenter 1, padder leak, IDD:');
+    assert.equal(buildTitle(new Date(2026, 11, 28, 10), 'Stenter 12 leak', 'Stenter 1', 5), '05, 28.12.26, Stenter 1, Stenter 12 leak, IDD:');
 
     const { parseAreas } = require('../src/areas');
     const areaList = parseAreas([{ id: 'p6', content: '* **6T mechine**', section_id: 's1' }], [{ id: 's1', name: 'SOFTFLOW' }]);
@@ -971,7 +978,7 @@ test('rework: the same problem again becomes 35-1, also in the marks', async () 
     await tracker.handle(msg('m4', '01 rework', 20));
     assert.equal(row(2).rework_of, 1);
     assert.equal(row(2).assignee, 'VT');
-    assert.deepEqual(titles().slice(-1), ['01-1, 6T, 6T pump leak arrange, IDD:']);
+    assert.deepEqual(titles().slice(-1), ['01-1, 6T, pump leak arrange, IDD:']);
     assert.match(calls.filter(([n]) => n === 'create').at(-1)[1].description, /Rework of 01, done by HOD/);
     await tracker.handle(msg('m5', '01-1s', 21));
     await tracker.handle(msg('m6', '01-1c', 22));

@@ -228,23 +228,49 @@ function taskNo(task) {
 }
 
 // Words that say nothing about the problem itself.
-const PLAIN_WORDS = new Set(['the', 'and', 'for', 'with', 'from', 'please', 'sir', 'check', 'machine', 'mechine',
-    'pannanum', 'pannunga', 'pannu', 'panna', 'today', 'tomorrow', 'need', 'needs', 'vendum']);
+const PLAIN_WORDS = new Set(['the', 'and', 'for', 'with', 'from', 'please', 'kindly', 'sir', 'check', 'machine', 'mechine',
+    'pannanum', 'pannunga', 'pannu', 'panna', 'today', 'tomorrow', 'need', 'needs', 'needed', 'vendum', 'because',
+    'old', 'new', 'one', 'two', 'not', 'also', 'there', 'this', 'that', 'these', 'are', 'was', 'were', 'has', 'have',
+    'had', 'been', 'its', 'into', 'side', 'all', 'some', 'any', 'very', 'should', 'must', 'can', 'will', 'which',
+    'while', 'when', 'after', 'before', 'over', 'under', 'out', 'off', 'problem', 'issue', 'work', 'working',
+    'again', 'same', 'rework', 'clear', 'fix', 'arrange', 'change', 'replace', 'source', 'install', 'installed',
+    'make', 'done', 'proper', 'properly', 'right', 'left', 'front', 'back', 'top', 'bottom', 'first', 'second']);
 const problemWords = (text, skip) => (String(text).toLowerCase().match(/[\p{L}\p{M}]{3,}/gu) || [])
     .filter((w) => !PLAIN_WORDS.has(w) && !skip.includes(w));
 
-// True if two tasks of the same machine are about the same problem: a word of the
-// problem is in both ("6T pump leak" and "6T pump leaking again").
-// skip: the words of the machine name.
+// True if two tasks of the same machine are about the same problem: most words of
+// the shorter one are in the other, at least 2 ("6T pump leak" and "6T pump leaking
+// again"), or the only word ("motor not working" and "right motor not working").
+// One shared word in two long texts is not enough: "chemical pipe leaking" and
+// "motor gearbox noise" on Stenter 1 are two problems. skip: the machine name.
 function sameProblem(a, b, skip = []) {
-    const first = problemWords(a, skip);
+    const first = [...new Set(problemWords(a, skip))];
+    const second = [...new Set(problemWords(b, skip))];
+    if (!first.length || !second.length) return false;
     const alike = (v, w) => v === w || (v.length >= 4 && w.length >= 4 && (v.startsWith(w) || w.startsWith(v)));
-    return problemWords(b, skip).some((w) => first.some((v) => alike(v, w)));
+    const [short, long] = first.length <= second.length ? [first, second] : [second, first];
+    const shared = short.filter((w) => long.some((v) => alike(v, w))).length;
+    return shared >= Math.min(2, short.length) && shared * 2 >= short.length;
+}
+
+// "Stenter 1, padder leak" with the machine Stenter 1 is "padder leak", so the
+// title does not say the machine two times.
+function withoutMachine(text, machine) {
+    const key = (v) => String(v).toLowerCase().replace(/[^\p{L}\d]+/gu, '');
+    const want = key(machine);
+    if (!want) return text;
+    for (let i = 1; i <= text.length; i++) {
+        const k = key(text.slice(0, i));
+        if (k === want && !/[\p{L}\d]/u.test(text[i] || '')) return text.slice(i).replace(/^[\s,.:;-]+/, '') || text;
+        if (!want.startsWith(k)) break;
+    }
+    return text;
 }
 
 // "01, 17.12.26, S3, Fix the pipe leakage, IDD:". The date after IDD is filled in
 // by hand in Todoist; the target date itself is the Todoist due date.
 function buildTitle(assignedAt, taskText, machine = '', id = null) {
+    taskText = withoutMachine(taskText, machine);
     const short = taskText.length > 450 ? `${taskText.slice(0, 449)}…` : taskText;
     return [id === null ? '' : taskNo(id), toShortDate(toIsoDate(assignedAt)), machine, short, 'IDD:'].filter(Boolean).join(', ');
 }
