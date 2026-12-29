@@ -29,7 +29,7 @@ const {
     parseRework,
     isReworkText,
 } = require('./list');
-const { areaByName, findArea, shortAreaName, areaWords } = require('./areas');
+const { areaByName, findArea, shortAreaName, areaWords, departmentOf } = require('./areas');
 
 const MINUTE = 60000;
 const NAME_AFTER_VOICE = 5 * MINUTE;
@@ -166,7 +166,9 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
             || (fromPlace && areaByName(fromPlace, list)) || null;
         // The machine as said ("S3"), else the short name of the place ("6T").
         const machine = task.machine || (area ? shortAreaName(area.name) : '');
-        return { area, title: buildTitle(new Date(task.assigned_at), task.task_text, machine, task) };
+        // The location is the department of the machine (Finishing, Dyeing...).
+        const location = area ? departmentOf(area.section) : '';
+        return { area, title: buildTitle(new Date(task.assigned_at), task.task_text, machine, task, location) };
     }
 
     // A voice task that was read after it was made: its new text, or removed.

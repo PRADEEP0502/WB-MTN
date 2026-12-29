@@ -267,12 +267,35 @@ function withoutMachine(text, machine) {
     return text;
 }
 
-// "01, 17.12.26, S3, Fix the pipe leakage, IDD:". The date after IDD is filled in
-// by hand in Todoist; the target date itself is the Todoist due date.
-function buildTitle(assignedAt, taskText, machine = '', id = null) {
-    taskText = withoutMachine(taskText, machine);
-    const short = taskText.length > 450 ? `${taskText.slice(0, 449)}…` : taskText;
-    return [id === null ? '' : taskNo(id), toShortDate(toIsoDate(assignedAt)), machine, short, 'IDD:'].filter(Boolean).join(', ');
+// Parts of a machine, to find the main subject of a task written as one sentence.
+const PARTS = ['flow meter', 'gear box', 'gearbox', 'steam trap', 'oil seal', 'tube light', 'cooling tower', 'air cylinder',
+    'motor', 'motar', 'pump', 'pipeline', 'pipe', 'valve', 'bearing', 'belt', 'chain', 'roller', 'cylinder', 'padder',
+    'burner', 'blower', 'fan', 'heater', 'sensor', 'panel', 'switch', 'cable', 'wire', 'light', 'bulb', 'compressor',
+    'hose', 'nozzle', 'filter', 'tank', 'coupling', 'shaft', 'gear', 'inverter', 'drive', 'plc', 'display', 'meter',
+    'regulator', 'trap', 'door', 'lock', 'wheel', 'spring', 'seal', 'gasket', 'reel', 'guider', 'bracket', 'joint',
+    'conveyor', 'exhaust', 'damper', 'thermocouple', 'gauge', 'solenoid', 'actuator', 'contactor', 'relay', 'breaker',
+    'mcb', 'socket', 'plug', 'squeezer', 'dosing', 'jet', 'winch', 'stand', 'frame', 'cover', 'guard', 'screw', 'bolt'];
+const PART_PATTERN = new RegExp(`(?<![\\p{L}\\d])(?:${PARTS.join('|')})(?:s|es)?(?![\\p{L}\\d])`, 'iu');
+const capital = (v) => v.charAt(0).toUpperCase() + v.slice(1);
+
+// "1st & 2nd padder, dancing cylinder air leak" -> main "1st & 2nd padder", sub
+// "dancing cylinder air leak". Without a comma the main subject is the first part
+// of a machine in it ("Motor"), else "General", and the sub subject is all the text.
+function splitSubject(text) {
+    const parts = String(text).split(',').map((v) => v.trim()).filter(Boolean);
+    if (parts.length > 1 && parts[0].split(/\s+/).length <= 5) return { main: capital(parts[0]), sub: parts.slice(1).join(', ') };
+    const part = PART_PATTERN.exec(text);
+    return { main: part ? capital(part[0].toLowerCase()) : 'General', sub: String(text).trim() };
+}
+
+// "01, 17.12.26, Stenter 1, Finishing, Padder, air regulator problem, IDD:": the ID,
+// the day, the machine, its location (department), the main subject, the sub
+// subject. The date after IDD is filled in by hand in Todoist; the target date
+// itself is the Todoist due date.
+function buildTitle(assignedAt, taskText, machine = '', id = null, location = '') {
+    const { main, sub } = splitSubject(withoutMachine(taskText, machine));
+    const short = sub.length > 400 ? `${sub.slice(0, 399)}…` : sub;
+    return [id === null ? '' : taskNo(id), toShortDate(toIsoDate(assignedAt)), machine, location, main, short, 'IDD:'].filter(Boolean).join(', ');
 }
 
 // The target date written by hand at the end of a Todoist task: "... IDD:20.12.26",
@@ -298,6 +321,7 @@ function readTarget(content, givenAt) {
 
 module.exports = {
     readTarget,
+    splitSubject,
     parseTask,
     extractDueDate,
     tidy,

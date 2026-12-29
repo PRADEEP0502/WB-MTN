@@ -6,16 +6,9 @@
 const { toIsoDate, toShortDate, taskMs, taskNo } = require('./parse');
 const { addDays } = require('./marks');
 const { byPriority } = require('./list');
-const { areaKey, areaName, displayAreaName } = require('./areas');
+const { areaKey, areaName, displayAreaName, DEPARTMENTS, OTHER, departmentOf } = require('./areas');
 
 const NO_MACHINE = 'No machine';
-const OTHER = 'Others';
-// The departments of the mill, in the order of the Machines page.
-const DEPARTMENTS = ['Dyeing', 'Finishing', 'Boiler', 'Lab', 'Tank Side', 'Gas Shed', 'Lot Section', 'EB Room', 'Office', 'Hostel', 'MD House', OTHER];
-const sectionKey = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-const DEPARTMENT_OF = new Map([...DEPARTMENTS.map((d) => [sectionKey(d), d]), ['softflow', 'Dyeing'], ['other', OTHER]]);
-// The department of a Todoist section. A section with another name is under Others.
-const departmentOf = (section) => DEPARTMENT_OF.get(sectionKey(section)) || OTHER;
 const DAY_MS = 86400000;
 
 // The same machine can be written in different ways, so machines are compared by key.

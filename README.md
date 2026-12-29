@@ -101,7 +101,7 @@ If the bot was off for some time, it reads the missed messages when it starts ag
 | `by tomorrow` | next day |
 | nothing | next day |
 
-The Todoist title looks like this: `07.12.26, Get AO mam cabin key from JMD sir, 08.12.26`
+The Todoist title has this order: ID, date, machine, location, main subject, sub subject, for example `54, 28.12.26, STENTER -1, Finishing, 1st & 2nd padder, air regulator problem, IDD:`. The location is the department of the machine (its Todoist section). The main subject is the part before the first comma ("Stenter 1, padder, air leak" gives "padder"); without a comma it is the first machine part named in the text (motor, pump, pipe, belt...), else "General". The machine name is not written two times. Best way to write a task: `machine, part, problem`.
 
 If you tag two people in one message, each person gets a task.
 
