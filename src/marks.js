@@ -51,8 +51,8 @@ CREATE TABLE IF NOT EXISTS sessions (
 );`;
 
 // team.json: { "VT": { "tl": "RAVI" }, "RAVI": {}, "MD": { "role": "MD" } }
-// A person with a role (MD or Admin) sees everybody, and has no work of their own here.
-const ROLES = ['MD', 'Admin'];
+// A person with a role (MD, GM or Admin) sees everybody, and has no work of their own here.
+const ROLES = ['MD', 'GM', 'Admin'];
 function parseTeam(json) {
     const team = new Map(Object.entries(json).map(([name, v]) => [name, { tl: v?.tl || null, role: v?.role || null }]));
     for (const [name, { tl, role }] of team) {

@@ -242,7 +242,7 @@ Setup:
    }
    ```
 
-   People who must see everybody, for example the managing director, get a role: `"MD": { "role": "MD" }` or `"PRADEEP": { "role": "Admin" }`. Both see all tasks and all marks. They give no marks and have no tasks of their own here.
+   People who must see everybody, for example the managing director or the general manager, get a role: `"MD": { "role": "MD" }`, `"GM": { "role": "GM" }` or `"PRADEEP": { "role": "Admin" }`. Both see all tasks and all marks. They give no marks and have no tasks of their own here.
 
 2. Make a PIN for everybody at once. The login ID is the name in team.json (capitals do not matter); the password is the 6 number PIN. People who have a PIN already keep it. Give each PIN only to that person.
 
