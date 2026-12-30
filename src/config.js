@@ -53,11 +53,19 @@ function loadSenderPlaces() {
     return places;
 }
 
+// PMT_GROUP_IDS: groups for PMT work. Their tasks get a PMT mark (app, photo,
+// Todoist label "PMT"). They are watched like the groups in WA_GROUP_IDS.
+function loadPmtGroups() {
+    const ids = (process.env.PMT_GROUP_IDS || '').split(',').map((id) => id.trim()).filter(Boolean);
+    const bad = ids.find((id) => !id.endsWith('@g.us'));
+    if (bad) throw new Error(`PMT_GROUP_IDS has a wrong ID: "${bad}". Group IDs end with @g.us`);
+    return ids;
+}
+
 function loadGroupIds() {
-    const ids = (process.env.WA_GROUP_IDS || '')
-        .split(',')
+    const ids = [...new Set([...(process.env.WA_GROUP_IDS || '').split(','), ...loadPmtGroups()]
         .map((id) => id.trim())
-        .filter(Boolean);
+        .filter(Boolean))];
     if (ids.length === 0) throw new Error('WA_GROUP_IDS is empty in .env. Run: npm run groups');
     const bad = ids.find((id) => !id.endsWith('@g.us'));
     if (bad) throw new Error(`WA_GROUP_IDS has a wrong ID: "${bad}". Group IDs end with @g.us`);
@@ -129,7 +137,8 @@ function loadPendingPhoto(groupIds) {
             throw new Error(`PENDING_PHOTO_TIMES has a wrong time: "${time}". Example: 07:00,19:00`);
         }
     }
-    return { groupId, groupIds, times }; // the photo shows the tasks of all groups
+    // Each PMT group gets its own photo with only the PMT work.
+    return { groupId, groupIds, times, pmtGroups: loadPmtGroups() }; // the photo shows the tasks of all groups
 }
 
-module.exports = { loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadSenderPlaces, loadGroupIds, loadPeople, parsePeople };
+module.exports = { loadPmtGroups, loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadSenderPlaces, loadGroupIds, loadPeople, parsePeople };

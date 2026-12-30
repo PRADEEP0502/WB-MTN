@@ -85,7 +85,7 @@ test('only office hours (8 am to 8 pm) are counted, not Sunday', () => {
 });
 
 let assigneeIdForTest = null;
-function setup({ readVoice, areas } = {}) {
+function setup({ readVoice, areas, pmtGroups } = {}) {
     const calls = [];
     const state = { fail: false };
     const step = (name, result) => async (...args) => {
@@ -100,7 +100,7 @@ function setup({ readVoice, areas } = {}) {
         getTask: async () => state.remote,
     };
     const db = openDb(':memory:');
-    const tracker = createTracker({ db, todoist, people, readVoice, areas, assigneeId: (person) => (typeof assigneeIdForTest === 'function' ? assigneeIdForTest(person) : assigneeIdForTest), log: () => {} });
+    const tracker = createTracker({ db, todoist, people, readVoice, areas, pmtGroups, assigneeId: (person) => (typeof assigneeIdForTest === 'function' ? assigneeIdForTest(person) : assigneeIdForTest), log: () => {} });
     const start = assigned.getTime() / 1000;
     const msg = (id, body, hours = 0, quotedId = null, groupId = 'g') => ({
         id, groupId, body, quotedId, sender: 'HOD', timestamp: start + hours * 3600, mentions: [],
@@ -108,6 +108,14 @@ function setup({ readVoice, areas } = {}) {
     const say = (id, ...rest) => ({ ...msg(id, '', ...rest), voiceId: `full-${id}` });
     return { calls, state, db, tracker, msg, say };
 }
+
+test('PMT group: the task has the Todoist label PMT', async () => {
+    const { calls, tracker, msg } = setup({ pmtGroups: ['pmt@g.us'] });
+    await tracker.handle(msg('p1', '@VT grease the padder', 0, null, 'pmt@g.us'));
+    await tracker.handle(msg('p2', '@VT bring the key'));
+    const made = calls.filter(([n]) => n === 'create').map(([, d]) => d.labels || []);
+    assert.deepEqual(made, [['PMT'], []]);
+});
 
 test('task is created once, then closed by a quoted done', async () => {
     const { calls, db, tracker, msg } = setup();

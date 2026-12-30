@@ -31,6 +31,19 @@ test('pending photo: numbers match the caption, text is escaped', () => {
     assert.match(buildPendingHtml([], now), /Nothing is pending/);
 });
 
+test('PMT work: PMT mark in the photo, own title, own caption', () => {
+    const { photoCaption, isPhotoCaption } = require('../src/pending-photo');
+    const now = new Date(2026, 11, 16, 19, 0);
+    const tasks = [{ id: 7, assignee: 'VT', task_text: 'Grease the padder', due_date: '2026-12-16', pmt: true }];
+    const html = buildPendingHtml(tasks, now, 'PMT Report');
+    assert.match(html, /<h1>PMT Report<\/h1>/);
+    assert.match(html, /<tr class="pmt"><td class="no">07<\/td><td><span class="tag pmt">&#9881; PMT<\/span>Grease the padder/);
+    assert.match(buildPendingHtml(tasks, now), /<h1>R7 Report<\/h1>/);
+    const caption = photoCaption(tasks, now, 'PMT pending works');
+    assert.match(caption, /^\*PMT pending works 16\.12\.26/);
+    assert.equal(isPhotoCaption(caption), true);
+});
+
 test('tasks with a Todoist priority stand first in the photo', () => {
     const { photoCaption } = require('../src/pending-photo');
     const now = new Date(2026, 11, 16, 19, 0);
@@ -53,7 +66,7 @@ test('pending photo settings', () => {
         assert.equal(loadPendingPhoto(['a@g.us']), null);
         process.env.PENDING_PHOTO_GROUP = 'a@g.us';
         delete process.env.PENDING_PHOTO_TIMES;
-        assert.deepEqual(loadPendingPhoto(['a@g.us']), { groupId: 'a@g.us', groupIds: ['a@g.us'], times: ['07:00', '19:00'] });
+        assert.deepEqual(loadPendingPhoto(['a@g.us']), { groupId: 'a@g.us', groupIds: ['a@g.us'], times: ['07:00', '19:00'], pmtGroups: [] });
         assert.throws(() => loadPendingPhoto(['b@g.us']), /WA_GROUP_IDS/);
         process.env.PENDING_PHOTO_TIMES = '7:00,25:00';
         assert.throws(() => loadPendingPhoto(['a@g.us']), /25:00/);

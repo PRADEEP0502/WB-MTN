@@ -1,7 +1,7 @@
 'use strict';
 
 const cron = require('node-cron');
-const { loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadSenderPlaces, loadGroupIds, loadPeople } = require('./config');
+const { loadPmtGroups, loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadSenderPlaces, loadGroupIds, loadPeople } = require('./config');
 const { parseAreas } = require('./areas');
 const { openDb, saveAreas } = require('./db');
 const { createExporter } = require('./pmi-export');
@@ -112,7 +112,7 @@ async function main() {
         console.log('GEMINI_API_KEY is empty in .env, so voice messages are not analyzed.');
     }
     const tracker = createTracker({
-        db, todoist, people, readVoice, areas, senderPlaces: loadSenderPlaces(),
+        db, todoist, people, readVoice, areas, senderPlaces: loadSenderPlaces(), pmtGroups: loadPmtGroups(),
         assigneeId: (person) => assignee?.id ?? personUid.get(person) ?? null,
         memberName: (uid) => memberNames.get(String(uid)) || null,
         defaultPerson,
@@ -331,10 +331,30 @@ async function main() {
     // Pending work photo at fixed times, Monday to Saturday (not Sunday).
     if (photo) {
         allowPhotoTo(photo.groupId);
-        const sendPendingPhoto = createPendingPhoto({
-            client, db, groupId: photo.groupId, groupIds,
-            linkPhoto: (messageId, at, tasks) => tracker.linkPhoto(photo.groupId, messageId, at, tasks),
-        });
+        const pmt = new Set(photo.pmtGroups);
+        const senders = [
+            createPendingPhoto({
+                client, db, groupId: photo.groupId, groupIds, pmtGroups: photo.pmtGroups,
+                linkPhoto: (messageId, at, tasks) => tracker.linkPhoto(photo.groupId, messageId, at, tasks),
+            }),
+            // Each PMT group gets a photo of the PMT work only.
+            ...photo.pmtGroups.filter((id) => id !== photo.groupId).map((id) => {
+                allowPhotoTo(id);
+                return createPendingPhoto({
+                    client, db, groupId: id, groupIds, pmtGroups: photo.pmtGroups, only: (t) => pmt.has(t.group_id), title: 'PMT Report',
+                    linkPhoto: (messageId, at, tasks) => tracker.linkPhoto(id, messageId, at, tasks),
+                });
+            }),
+        ];
+        const sendPendingPhoto = async () => {
+            for (const send of senders) {
+                try {
+                    await send();
+                } catch (error) {
+                    console.error('[Photo] Not sent:', error.message);
+                }
+            }
+        };
         for (const time of photo.times) {
             const [h, m] = time.split(':').map(Number);
             cron.schedule(`${m} ${h} * * 1-6`, async () => {

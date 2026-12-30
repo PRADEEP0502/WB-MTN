@@ -46,7 +46,7 @@ const { isPhotoCaption } = require('./pending-photo');
 
 // assigneeId(person) gives the Todoist user that the task is assigned to, or null.
 // memberName(uid) gives the name of a Todoist project member.
-function createTracker({ db, todoist, people, readVoice, areas = () => [], senderPlaces = {}, assigneeId = () => null, memberName = () => null, defaultPerson = null, log: print = console.log }) {
+function createTracker({ db, todoist, people, readVoice, areas = () => [], senderPlaces = {}, pmtGroups = [], assigneeId = () => null, memberName = () => null, defaultPerson = null, log: print = console.log }) {
     // While a message is handled, the log lines are also kept for it (the app's WhatsApp page).
     let notes = null;
     const log = (...parts) => {
@@ -286,6 +286,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
                 sectionId: person.section,
                 dueDate: task.due_date,
                 label: task.assignee,
+                // Work from a PMT group has the label PMT too.
+                ...(pmtGroups.includes(task.group_id) && { labels: ['PMT'] }),
                 ...(assigneeId(task.assignee) && { responsibleUid: assigneeId(task.assignee) }),
             };
             let created;

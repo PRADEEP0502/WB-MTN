@@ -71,6 +71,8 @@ const PHOTO_STYLE = `
 #card tr.person.first span { color: #fff; }
 #card .tag.prio { background: #111; color: #fff; margin-right: 7px; padding: 2px 7px; }
 #card .tag.today { background: #e8e8e8; color: #333; }
+#card .tag.pmt { background: #6d28d9; color: #fff; margin-right: 7px; padding: 2px 8px; }
+#card tr.pmt td.no { color: #6d28d9; }
 #card .done { text-align: center; font-size: 22px; padding: 44px 0; color: #1a7f37; font-weight: 700; }
 #card .foot { display: flex; justify-content: space-between; color: #666; font-size: 13px; margin-top: 16px;
               padding-top: 10px; border-top: 1px solid #e6e6e6; }
@@ -82,7 +84,9 @@ const areaLabel = (area) => area.replace(/\bmechine\b/gi, 'machine');
 
 // The card only: <div id="card">...</div>. tasks: pending tasks with
 // { assignee, task_text, due_date, area }. now is a Date.
-function photoCard(tasks, now) {
+// title: "R7 Report", or "PMT Report" for a PMT group. A task with pmt: true
+// gets a PMT mark.
+function photoCard(tasks, now, title = 'R7 Report') {
     const today = toIsoDate(now);
     const late = tasks.filter((t) => t.due_date < today).length;
     const daysLate = (t) => Math.round((new Date(`${today}T00:00`) - new Date(`${t.due_date}T00:00`)) / DAY);
@@ -103,7 +107,7 @@ function photoCard(tasks, now) {
     const rows = groups
         .map(({ name, tasks: own, isFirst }) => [
             `<tr class="person${isFirst ? ' first' : ''}"><td colspan="5">${esc(name)} <span>· ${own.length} work${own.length === 1 ? '' : 's'}</span></td></tr>`,
-            ...own.map((t) => `<tr><td class="no">${t.id ? taskNo(t) : t.number}</td><td>${isFirst ? `<span class="tag prio">P${priorityOf(t)}</span>` : ''}${esc(t.task_text)}${under(t) ? `<div class="tid">${under(t)}</div>` : ''}</td>`
+            ...own.map((t) => `<tr${t.pmt ? ' class="pmt"' : ''}><td class="no">${t.id ? taskNo(t) : t.number}</td><td>${isFirst ? `<span class="tag prio">P${priorityOf(t)}</span>` : ''}${t.pmt ? '<span class="tag pmt">&#9881; PMT</span>' : ''}${esc(t.task_text)}${under(t) ? `<div class="tid">${under(t)}</div>` : ''}</td>`
                 + `<td class="mc${t.area ? '' : ' none'}">${t.area ? esc(areaLabel(t.area)) : '—'}</td>`
                 + `<td class="due">${toShortDate(t.due_date)}</td><td class="st">${status(t)}</td></tr>`),
         ].join('\n'))
@@ -115,7 +119,7 @@ function photoCard(tasks, now) {
     const logo = logoSrc() ? `<img class="logo" src="${logoSrc()}" alt="">` : '';
     return `<div id="card">
 <div class="ptop">${logo}<div class="head-text"><div class="company">JUNIOR PROCESSING MILL</div>
-<h1>R7 Report</h1><div class="sub">${toShortDate(today)} · ${timeLabel(now)}</div></div>
+<h1>${esc(title)}</h1><div class="sub">${toShortDate(today)} · ${timeLabel(now)}</div></div>
 <div class="stats"><div class="stat"><b>${tasks.length}</b><span>Pending</span></div>${
     late ? `<div class="stat late"><b>${late}</b><span>Overdue</span></div>` : ''}</div></div>
 ${body}
@@ -124,8 +128,8 @@ ${body}
 }
 
 // The whole page that is turned into the photo.
-const buildPendingHtml = (tasks, now) => `<!DOCTYPE html><html><head><meta charset="utf-8">
-<style>body { margin: 0; background: #0b0c10; }${PHOTO_STYLE}</style></head><body>${photoCard(tasks, now)}</body></html>`;
+const buildPendingHtml = (tasks, now, title) => `<!DOCTYPE html><html><head><meta charset="utf-8">
+<style>body { margin: 0; background: #0b0c10; }${PHOTO_STYLE}</style></head><body>${photoCard(tasks, now, title)}</body></html>`;
 
 // Takes a picture of the HTML with the browser that WhatsApp already uses.
 async function renderPng(browser, html) {
@@ -143,9 +147,9 @@ async function renderPng(browser, html) {
 const PHOTO_TITLE = 'Maintenance pending works';
 
 // Short note under the photo: count, who is late, how to reply.
-function photoCaption(tasks, now) {
+function photoCaption(tasks, now, title = PHOTO_TITLE) {
     const today = toIsoDate(now);
-    const head = `*${PHOTO_TITLE} ${toShortDate(today)} · ${timeLabel(now)}*`;
+    const head = `*${title} ${toShortDate(today)} · ${timeLabel(now)}*`;
     if (tasks.length === 0) return `${head}\nAll work is completed. Nothing is pending.`;
     const late = numberPending(tasks)
         .map(({ name, tasks: own }) => [name, own.filter((t) => t.due_date < today).length])
@@ -163,24 +167,26 @@ function photoCaption(tasks, now) {
 
 // True for the caption of our own photo, so it is not read as a task.
 // "Pending work" was the title of the first photos.
-const isPhotoCaption = (body) => /^\*?(?:Maintenance pending works|Pending work) \d\d\.\d\d\.\d\d/.test(body.trim());
+const isPhotoCaption = (body) => /^\*?(?:Maintenance pending works|PMT pending works|Pending work) \d\d\.\d\d\.\d\d/.test(body.trim());
 
 // linkPhoto(messageId, numbered tasks) is called after sending, so "1 done" works.
 // groupId gets the photo. It shows every pending task of all
 // groups in groupIds, also tasks with a later target date.
-function createPendingPhoto({ client, db, groupId, groupIds = [groupId], linkPhoto, now = () => new Date(), log = console.log }) {
+// pmtGroups: their tasks get the PMT mark. only: which tasks are in the photo
+// (all when not given). title: the title in the photo.
+function createPendingPhoto({ client, db, groupId, groupIds = [groupId], pmtGroups = [], only = null, title = 'R7 Report', linkPhoto, now = () => new Date(), log = console.log }) {
     const pendingSql = db.prepare(`SELECT * FROM tasks WHERE group_id IN (${groupIds.map(() => '?').join(', ')}) AND status = 'pending'
         ORDER BY id`);
 
     return async function sendPendingPhoto() {
         const at = now();
-        const tasks = pendingSql.all(...groupIds);
-        const png = await renderPng(client.pupBrowser, buildPendingHtml(tasks, at));
+        const tasks = pendingSql.all(...groupIds).map((t) => ({ ...t, pmt: pmtGroups.includes(t.group_id) })).filter(only || Boolean);
+        const png = await renderPng(client.pupBrowser, buildPendingHtml(tasks, at, title));
         const media = new MessageMedia('image/png', png.toString('base64'), 'pending.png');
-        const sent = await sendGroupPhoto(client, groupId, media, photoCaption(tasks, at));
+        const sent = await sendGroupPhoto(client, groupId, media, photoCaption(tasks, at, title === 'PMT Report' ? 'PMT pending works' : PHOTO_TITLE));
         const numbered = numberPending(tasks).flatMap((p) => p.tasks);
         if (sent?.id?.id && numbered.length) linkPhoto(sent.id.id, at, numbered);
-        log(`[Photo] Pending work photo sent: ${tasks.length} task(s).`);
+        log(`[Photo] ${title} photo sent: ${tasks.length} task(s).`);
     };
 }
 

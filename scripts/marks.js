@@ -3,7 +3,7 @@
 // Opens the performance marks page. Run with: npm run marks
 
 const os = require('os');
-const { loadGroupIds, loadPendingPhoto } = require('../src/config'); // also reads .env
+const { loadGroupIds, loadPendingPhoto, loadPmtGroups } = require('../src/config'); // also reads .env
 const fs = require('fs');
 const { DB_FILE, openDb, readAreas } = require('../src/db');
 const { loadTeam, openMarks } = require('../src/marks');
@@ -42,7 +42,10 @@ function cached(what) {
         return rows;
     };
 }
-const readTasks = cached((db) => db.prepare('SELECT * FROM tasks ORDER BY assigned_at').all());
+// A task from a PMT group (PMT_GROUP_IDS) has pmt: true.
+const pmtGroups = new Set(loadPmtGroups());
+const readTasks = cached((db) => db.prepare('SELECT * FROM tasks ORDER BY assigned_at').all()
+    .map((t) => ({ ...t, pmt: pmtGroups.has(t.group_id) })));
 const readAreaList = cached(readAreas);
 // The last MESSAGE_DAYS days of group messages, with their voice rows.
 const MESSAGE_DAYS = 8;

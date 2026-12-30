@@ -294,6 +294,8 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
     // One task as a card. It is used on Home and on Tasks.
     // P1, P2 or P3 of Todoist, while the task is open.
     const prio = (t) => (priorityOf(t) ? html`<span class="pill first">P${priorityOf(t)}</span>` : '');
+    // Work from the PMT group: its own colour and icon.
+    const pmtPill = (t) => (t.pmt ? html`<span class="pill pmt">${icon('pmt')}PMT</span>` : '');
 
     const memberOf = (name) => teamMember(name, workers());
     // "08:58" today, else "20.12 08:58".
@@ -309,7 +311,7 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
             : t.due_date === addDays(today, 1) ? 'Tomorrow' : null;
         const last = done ? `Took ${time(taskMs(t))}` : t.started_at ? `${clock(t.started_at)} by ${initials(memberOf(t.started_by) || t.started_by || '-')}` : `Target ${toShortDate(t.due_date)}`;
         const noStart = !done && !t.started_at && t.early_c_by;
-        return html`<a class="task" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span><span class="pills">${t.rework_of ? html`<span class="pill rework">Rework</span>` : ''}${prio(t)}${!done && t.started_at ? html`<span class="pill started">Started</span>` : ''}${pill(state, label)}</span></span>
+        return html`<a class="task${t.pmt ? ' pmt' : ''}" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span><span class="pills">${pmtPill(t)}${t.rework_of ? html`<span class="pill rework">Rework</span>` : ''}${prio(t)}${!done && t.started_at ? html`<span class="pill started">Started</span>` : ''}${pill(state, label)}</span></span>
 <span class="t2">${t.task_text}</span><span class="t3"><span class="who">${avatar(t.assignee, 'mini')}${t.assignee}</span>${noStart ? html`<span class="bad">C without S</span>` : html`<span>${last}</span>`}</span></a>`;
     }
 
@@ -499,7 +501,7 @@ ${rows.length === 0 ? html`<div class="card none">No task matches.</div>` : html
         const cameBack = all.filter((x) => Number(x.rework_from) === Number(t.id));
         const link = (x) => html`<a href="/task?id=${x.id}">${taskNo(x)}</a>`;
         return view(html`<div class="head"><h1>Task ${taskNo(t)}</h1></div>
-<section class="card">${prio(t)} ${pill(state)}<p class="task-text">${t.task_text}</p></section>
+<section class="card${t.pmt ? ' pmt' : ''}">${pmtPill(t)} ${prio(t)} ${pill(state)}<p class="task-text">${t.task_text}</p></section>
 ${old ? html`<section class="card note-bad"><b>Rework of ${link(old)}</b><span>The same problem came back. Done before by ${old.assignee}${old.completed_at ? ` on ${when(old.completed_at)}` : ''}.</span></section>` : ''}
 ${cameBack.length ? html`<section class="card note-bad"><b>The problem came back</b><span>Rework${cameBack.map((x) => html` ${link(x)}`)}</span></section>` : ''}<dl class="info">
 ${row('Assigned to', done ? t.given_to : html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`)}

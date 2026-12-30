@@ -132,6 +132,9 @@ main { padding: 30px 32px 48px; max-width: 1120px; }
 .pill.overdue, .pill.done-late { color: var(--warn); background: rgba(255, 176, 74, .14); }
 .pill.done { color: var(--good); background: rgba(61, 220, 151, .13); }
 .pill.rework { color: #fff; background: #c2410c; }
+.pill.pmt { color: #fff; background: #6d28d9; display: inline-flex; align-items: center; gap: 4px; }
+.pill.pmt svg { width: 13px; height: 13px; }
+.task.pmt, .card.pmt { box-shadow: inset 4px 0 0 #8b5cf6; }
 .note-bad { display: grid; gap: 4px; border-left: 4px solid var(--warn); }
 .note-bad b { color: var(--warn); } .note-bad span { color: var(--soft); font-size: .9rem; }
 .none { text-align: center; color: var(--soft); padding: 26px 18px; } .none svg { display: block; width: 34px; height: 34px; margin: 0 auto 8px; color: var(--good); }
@@ -250,6 +253,7 @@ ${PHOTO_STYLE}
 `;
 
 const ICONS = {
+    pmt: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3.5 17.5a1.8 1.8 0 0 0 2.5 2.5l5.8-5.8a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.3-.4-.4-2.3z"/>',
     home: '<path d="M3.5 11L12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/>',
     tasks: '<rect x="5" y="4.5" width="14" height="16.5" rx="2.5"/><path d="M9 4.5V3h6v1.5M8.5 13l2.5 2.5 4.5-5"/>',
     reports: '<path d="M5 20v-7M12 20V4M19 20v-11"/>',

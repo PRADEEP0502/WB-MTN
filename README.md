@@ -172,6 +172,15 @@ When a completed job did not hold, the new task gets the old ID with a number: `
 - A task that is still pending has no rework. If the same machine and the same problem is said again while the old task is still pending, **no new task is made** (not in the app, not in Todoist). The terminal shows "[Same task] Not made again". Only when the old task is not there, a new task is made.
 - Todoist shows "Rework of 35, done by ...". In the app, the task page shows **Rework of** and **Came back**, and the marks page shows the **Rework** count for the person who did the old work, in the week the problem came back. The TL sees it when giving the mark.
 
+## PMT work
+
+PMT work has its own WhatsApp group. Put its ID in `.env` as `PMT_GROUP_IDS` (run `npm run groups` with the bot stopped to see the ID). Work posted there becomes a task exactly like in the other group: the same ID numbers, the same team, `s` and `c`, marks and time. The only difference is the **PMT mark**:
+
+- In the app: a purple **PMT** pill with a wrench icon and a purple line on the task.
+- In Todoist: the label **PMT** (give the label a colour in Todoist once).
+- In the pending photo: a purple PMT mark before the work.
+- The PMT group gets its own photo at 07:00 and 19:00 with only the PMT work, titled **PMT Report**.
+
 ## Pending work photo
 
 At 7:00 am and 7:00 pm, Monday to Saturday, the bot sends a photo of the pending work of all groups in `WA_GROUP_IDS` to one group.
