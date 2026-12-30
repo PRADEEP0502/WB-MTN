@@ -115,7 +115,7 @@ function photoCard(tasks, now) {
     const logo = logoSrc() ? `<img class="logo" src="${logoSrc()}" alt="">` : '';
     return `<div id="card">
 <div class="ptop">${logo}<div class="head-text"><div class="company">JUNIOR PROCESSING MILL</div>
-<h1>Maintenance Pending Works</h1><div class="sub">${toShortDate(today)} · ${timeLabel(now)}</div></div>
+<h1>R7 Report</h1><div class="sub">${toShortDate(today)} · ${timeLabel(now)}</div></div>
 <div class="stats"><div class="stat"><b>${tasks.length}</b><span>Pending</span></div>${
     late ? `<div class="stat late"><b>${late}</b><span>Overdue</span></div>` : ''}</div></div>
 ${body}

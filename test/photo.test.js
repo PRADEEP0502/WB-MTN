@@ -19,7 +19,7 @@ test('pending photo: numbers match the caption, text is escaped', () => {
     ];
     const html = buildPendingHtml(tasks, now);
     assert.match(html, /16\.12\.26 · 7:00 PM/);
-    assert.match(html, /Maintenance Pending Works/);
+    assert.match(html, /R7 Report/);
     assert.match(html, /<b>3<\/b><span>Pending<\/span><\/div><div class="stat late"><b>1<\/b>/);
     assert.match(html, /<img class="logo" src="data:image\/png;base64,/);
     assert.match(html, /Change &lt;gasket&gt;/);
