@@ -174,12 +174,14 @@ When a completed job did not hold, the new task gets the old ID with a number: `
 
 ## PMT work
 
-PMT work has its own WhatsApp group. Put its ID in `.env` as `PMT_GROUP_IDS` (run `npm run groups` with the bot stopped to see the ID). Work posted there becomes a task exactly like in the other group: the same ID numbers, the same team, `s` and `c`, marks and time. The only difference is the **PMT mark**:
+PMT work has its own WhatsApp group. Put its ID in `.env` as `PMT_GROUP_IDS` (run `npm run groups` with the bot stopped to see the ID). Work posted there becomes a task exactly like in the other group: the same team, `s` and `c`, marks and time. Two things are different:
 
-- In the app: a purple **PMT** pill with a wrench icon and a purple line on the task.
-- In Todoist: the label **PMT** (give the label a colour in Todoist once).
-- In the pending photo: a purple PMT mark before the work.
-- The PMT group gets its own photo at 07:00 and 19:00 with only the PMT work, titled **PMT Report**.
+- **Own ID numbers.** Normal tasks are numbered 01 to 5000. PMT tasks are numbered 5001 to 10000 and have an **R** in front: R5001, R5002, ... Send `R5001s` and `R5001c` (`5001s` works too). A rework of R5001 is R5001-1.
+- The **PMT mark**:
+  - In the app: a purple **PMT** pill with a wrench icon and a purple line on the task.
+  - In Todoist: the label **PMT** (give the label a colour in Todoist once).
+  - In the pending photo: a purple PMT mark before the work.
+  - The PMT group gets its own photo at 07:00 and 19:00 with only the PMT work, titled **PMT Report**.
 
 The Todoist PMT projects (`TODOIST_PMT_PROJECTS` in .env, comma between the IDs) have a header task for each machine (`* 6T`) with repeating checks under it. With them:
 

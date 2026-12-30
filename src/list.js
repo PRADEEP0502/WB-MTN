@@ -111,8 +111,8 @@ function splitStatus(text) {
 // letter, many in one message: "01S 02c". Gives [{ no, kind }]. The older "01d"
 // still works. "60c" can also be a temperature, so c counts only when the message
 // has nothing else in it than codes and words like "ok" or "completed".
-// A rework has its own ID: "35-1s".
-const ID_CODE = /(?<![\p{L}\d-])(\d{2,6})(?:-(\d{1,2}))?(?:\s?([sd])|(c))(?![\p{L}\d])/giu;
+// A rework has its own ID: "35-1s". PMT IDs have an R: "R5001s" ("5001s" works too).
+const ID_CODE = /(?<![\p{L}\d-])R?(\d{2,6})(?:-(\d{1,2}))?(?:\s?([sd])|(c))(?![\p{L}\d])/giu;
 function parseIdCodes(body) {
     const text = String(body);
     const others = text.replace(ID_CODE, ' ').match(/[\p{L}\p{M}\d]+/gu) || [];
@@ -129,7 +129,7 @@ function parseIdCodes(body) {
 // The same problem came back after the work was done: a rework.
 const REWORK = String.raw`(?:re-?\s?work|again|thirumba|marupadi(?:yum)?|same problem)`;
 const REWORK_WORD = new RegExp(String.raw`(?<!\p{L})${REWORK}(?!\p{L})`, 'iu');
-const REWORK_ID = String.raw`(\d{2,6})(?:-(\d{1,2}))?`;
+const REWORK_ID = String.raw`R?(\d{2,6})(?:-(\d{1,2}))?`;
 const RE_WORK = String.raw`re-?\s?work`;
 // "again" only right after an ID at the start: in "stenter 12 again stopped" 12 is no ID.
 const REWORK_CODES = [

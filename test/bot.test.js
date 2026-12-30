@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const EventEmitter = require('node:events');
-const { parseTask, isCompletion, formatDuration } = require('../src/parse');
+const { parseTask, isCompletion, formatDuration, taskNo } = require('../src/parse');
 const { parsePeople } = require('../src/config');
 const { openDb } = require('../src/db');
 const { createTracker } = require('../src/tracker');
@@ -125,9 +125,25 @@ test('PMT group: the task goes to the PMT project, in the section of its machine
     await tracker.handle(msg('p2', '@VT generator oil change', 0, null, 'pmt@g.us'));
     const made = calls.filter(([n]) => n === 'create').map(([, d]) => [d.title.replace(/, \d\d\.\d\d\.\d\d,/, ','), d.parentId, d.sectionId, d.projectId, d.labels]);
     assert.deepEqual(made, [
-        ['01, 6T, SOFTFLOW BULK, Steam trap, leaking, IDD:', undefined, 'S1', 'P1', ['PMT']],
-        ['02, General, generator oil change, IDD:', undefined, undefined, 'P9', ['PMT']],
+        ['R5001, 6T, SOFTFLOW BULK, Steam trap, leaking, IDD:', undefined, 'S1', 'P1', ['PMT']],
+        ['R5002, General, generator oil change, IDD:', undefined, undefined, 'P9', ['PMT']],
     ]);
+});
+
+test('PMT group: its tasks are R5001, R5002, ...; the other groups go on 01, 02', async () => {
+    const { db, tracker, msg } = setup({ pmtGroups: ['pmt@g.us'] });
+    await tracker.handle(msg('a', '@VT bring the key'));
+    await tracker.handle(msg('b', '@VT grease the padder', 0, null, 'pmt@g.us'));
+    await tracker.handle(msg('c', '@VT clean the filter'));
+    await tracker.handle(msg('d', '@VT change the belt', 0, null, 'pmt@g.us'));
+    const ids = db.prepare('SELECT id, group_id FROM tasks ORDER BY assigned_at, wa_msg_id').all().map((r) => taskNo(r.id));
+    assert.deepEqual(ids, ['01', 'R5001', '02', 'R5002']);
+    await tracker.handle(msg('e', 'R5001s', 1, null, 'pmt@g.us'));
+    await tracker.handle(msg('f', 'r5002s', 1, null, 'pmt@g.us'));
+    await tracker.handle(msg('g', '5002c', 2, null, 'pmt@g.us'));
+    const rows = db.prepare('SELECT id, started_at, status FROM tasks WHERE id > 5000 ORDER BY id').all();
+    assert.ok(rows[0].started_at, 'R5001s starts R5001');
+    assert.equal(rows[1].status, 'completed', '5002c completes R5002');
 });
 
 test('task is created once, then closed by a quoted done', async () => {

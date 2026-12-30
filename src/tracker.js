@@ -4,6 +4,7 @@ const {
     parseTask,
     isCompletion,
     taskNo,
+    PMT_FIRST_ID,
     formatDuration,
     taskMs,
     buildTitle,
@@ -58,9 +59,10 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
         addMessage: db.prepare(`INSERT OR IGNORE INTO messages
             (group_id, wa_msg_id, group_name, sent_at, sender, kind, body, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
         oldMessages: db.prepare('DELETE FROM messages WHERE sent_at < ?'),
-        insert: db.prepare(`INSERT OR IGNORE INTO tasks
-            (wa_msg_id, group_id, assignee, task_text, assigned_at, due_date, assigned_by)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`),
+        addTask: db.prepare(`INSERT OR IGNORE INTO tasks
+            (id, wa_msg_id, group_id, assignee, task_text, assigned_at, due_date, assigned_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
+        lastId: db.prepare('SELECT COALESCE(MAX(id), ?) AS n FROM tasks WHERE id BETWEEN ? AND ?'),
         // One message can have many tasks. They are saved as "id", "id#1", "id#2".
         byMessage: db.prepare(`SELECT t.*, t.wa_msg_id AS place FROM tasks t
             WHERE t.group_id = ? AND (t.wa_msg_id = ? OR t.wa_msg_id LIKE ? || '#%')
@@ -159,6 +161,15 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
         seen: db.prepare(`INSERT INTO last_seen (group_id, timestamp) VALUES (?, ?)
             ON CONFLICT (group_id) DO UPDATE SET timestamp = MAX(timestamp, excluded.timestamp)`),
     };
+    // Task numbers: 1-5000 for the normal groups, 5001-10000 (R5001, ...) for the PMT
+    // group. When a range is full, the numbers go on after 10000.
+    const PMT_LAST_ID = 2 * PMT_FIRST_ID - 2;
+    function nextId(groupId) {
+        const [from, to] = pmtGroups.includes(groupId) ? [PMT_FIRST_ID, PMT_LAST_ID] : [1, PMT_FIRST_ID - 1];
+        const n = sql.lastId.get(from - 1, from, to).n + 1;
+        return n <= to ? n : Math.max(PMT_LAST_ID, sql.lastId.get(0, 0, Number.MAX_SAFE_INTEGER).n) + 1;
+    }
+    sql.insert = { run: (place, groupId, ...rest) => sql.addTask.run(nextId(groupId), place, groupId, ...rest) };
 
     // The machine header task it goes under, and its Todoist title.
     const isPmt = (task) => pmtGroups.includes(task.group_id);
@@ -397,7 +408,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
             const added = new Date(t.added_at || Date.now());
             // "15.12.26,IR3,IR3 not working, IDD:20.12.26" -> "IR3,IR3 not working" and the date
             const idd = readTarget(String(t.content), added);
-            const text = idd.text.replace(/^\s*(?:\d{2,6},\s*)?\d{1,2}[.,]\d{1,2}[.,]\d{2,4}[\s,:]+/, '') || t.content;
+            const text = idd.text.replace(/^\s*(?:R?\d{2,6},\s*)?\d{1,2}[.,]\d{1,2}[.,]\d{2,4}[\s,:]+/, '') || t.content;
             const target = targetOf(idd.date, t);
             // Todoist sends 4 for P1 and 1 for P4. P4 is "no priority".
             const priority = t.priority > 1 ? 5 - t.priority : null;

@@ -221,10 +221,13 @@ function taskMs(task) {
 
 // "<assign date>, <task text>, <target date>". Todoist allows 500 characters.
 // The task ID people see: 01, 02, ... 99, 100 (the database id, at least two digits).
+// PMT tasks have their own numbers from 5001 and an R in front: R5001, R5002, ...
 // Give the task itself to get the ID of a rework: "35-1" is the first rework of 35.
+const PMT_FIRST_ID = 5001;
 function taskNo(task) {
     if (task && typeof task === 'object') return task.rework_of ? `${taskNo(task.rework_of)}-${task.rework_no}` : taskNo(task.id);
-    return String(Number(task)).padStart(2, '0');
+    const n = Number(task);
+    return n >= PMT_FIRST_ID && n <= 2 * PMT_FIRST_ID - 2 ? `R${n}` : String(n).padStart(2, '0');
 }
 
 // Words that say nothing about the problem itself.
@@ -333,6 +336,7 @@ module.exports = {
     taskMs,
     buildTitle,
     taskNo,
+    PMT_FIRST_ID,
     sameProblem,
     toIsoDate,
     toShortDate,
