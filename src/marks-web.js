@@ -72,7 +72,7 @@ const page = (body, user, opts = {}) => {
         ['home', '/', 'Home'],
         ['tasks', '/tasks', 'Tasks'],
         ['machines', '/machines', 'Machines'],
-        ['reports', '/charts', 'R7 Report'],
+        ['reports', '/charts', 'Reports'],
     ];
     const extra = extraLinks(user, opts);
     const item = (cls) => ([key, href, name]) => html`<li class="${cls}"><a href="${href}" ${current(key === opts.active || (key === 'more' && extra.some(([k]) => k === opts.active)))}>${icon(key)}${name}</a></li>`;
@@ -568,7 +568,7 @@ ${shown.map((g) => html`<section id="${id(g.category)}"><div class="title"><h2>$
         const shared = { status: 'done', days: 'all' };
         const { categories } = d;
 
-        return view(html`<div class="head"><h1>R7 Report</h1></div>
+        return view(html`<div class="head"><h1>Reports</h1></div>
 <nav class="chips" aria-label="Time">${Object.entries(insights.REPORT_PERIODS).map(([key, p]) => html`<a href="${go(key)}" ${current(key === period)}>${p.name}</a>`)}</nav>
 <nav class="pager" aria-label="Choose the ${period}"><a href="${go(period, d.previousAt)}" aria-label="Last ${period}">${icon('back')}</a><div><b>${d.name}</b><span class="soft small">${toShortDate(d.since)} to ${toShortDate(d.today)}</span></div>${d.nextAt ? html`<a href="${go(period, d.nextAt)}" aria-label="Next ${period}">${icon('go')}</a>` : html`<span></span>`}</nav>
 <section class="card sum"><div class="sum-top">${ring(d.onTimePct ?? 0, 'On time')}<div><span class="soft">Completed</span><b class="huge">${d.done}</b><span class="soft small">${compare}</span></div></div>
@@ -581,7 +581,7 @@ ${d.bars.filter((x) => !x.future).map((x) => html`<tr><td>${rowName(x)}</td><td 
 ${d.done === 0 ? html`<div class="card none" style="margin-top:14px">Nothing completed in this time.</div>` : html`<div class="title"><h2>Team</h2></div>${lines(d.persons, true, (person) => tasksLink({ ...shared, person }))}
 ${categories.length > 1 ? html`<div class="title"><h2>Department</h2></div>${lines(categories, false, () => '/machines')}` : ''}
 <div class="title"><h2>Most work on</h2><a href="/machines">All machines</a></div>${lines(d.machines.slice(0, SHORT_LIST), false, (area) => tasksLink({ ...shared, area }))}`}
-<p class="soft small foot">Number and bar: tasks completed, green on time, orange late. A task counts for the team member who finished it. Time: from start (S) to finish (C); up to 12 hours in full (night and Sunday shift too), longer only office hours. Without S, a task that went over 8 pm or 8 am counts only office hours.</p>`, user, { active: 'reports', title: 'R7 Report' });
+<p class="soft small foot">Number and bar: tasks completed, green on time, orange late. A task counts for the team member who finished it. Time: from start (S) to finish (C); up to 12 hours in full (night and Sunday shift too), longer only office hours. Without S, a task that went over 8 pm or 8 am counts only office hours.</p>`, user, { active: 'reports', title: 'Reports' });
     }
 
     // When the next pending photo goes: the next time in the list, Monday to Saturday.
