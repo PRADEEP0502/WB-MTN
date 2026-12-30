@@ -210,9 +210,21 @@ Leave `PENDING_PHOTO_GROUP` empty to stop the photo. If the PC is off at that ti
 
 A small web page for weekly marks. It is separate from the PMI software.
 
-- The team member (TM) gives one mark from 1 to 10 for their own work.
-- The team leader (TL) gives one mark from 1 to 10 for each team member.
-- The page shows the week's tasks next to the marks. People give the marks, never the bot.
+The weekly mark is out of 100, in 6 parts:
+
+| Part | Max | Who |
+|---|---|---|
+| Duration | 20 | From the tasks: each completed task gets full marks up to 2 hrs, 3/4 up to 4 hrs, half up to 8 hrs, 1/4 above. No task completed: 0. |
+| Punctuality | 20 | From the tasks: completed on time out of (completed + overdue). Nothing late: full. |
+| SOP | 15 | The TL gives it (0 to 15). |
+| Rework | 15 | From the tasks: 5 less for each rework of this person's work. |
+| Ownership | 15 | The TL gives it (0 to 15). |
+| Team work | 15 | The TL gives it (0 to 15). |
+
+- The TL, the MD and the Admin see all 6 parts and the total. The team member sees only the 3 parts from the tasks; the TL part and the reason stay private.
+- The TL can give or change the marks this week and last week. Older weeks are closed.
+- The weights are in `PARTS` in `src/marks.js`.
+- Marks from 1 to 10 given before the 6 parts are still shown in the history.
 
 Setup:
 

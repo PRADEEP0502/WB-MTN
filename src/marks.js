@@ -33,6 +33,17 @@ CREATE TABLE IF NOT EXISTS marks (
     given_by TEXT NOT NULL,
     given_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS scores (
+    id        INTEGER PRIMARY KEY,
+    week      TEXT NOT NULL,
+    person    TEXT NOT NULL,
+    sop       INTEGER NOT NULL,
+    ownership INTEGER NOT NULL,
+    teamwork  INTEGER NOT NULL,
+    remark    TEXT NOT NULL,
+    given_by  TEXT NOT NULL,
+    given_at  TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     name       TEXT NOT NULL,
@@ -122,6 +133,51 @@ function weekWork(tasks, person, week, now) {
     };
 }
 
+// The weekly mark, out of 100, in 6 parts. Duration, Punctuality and Rework
+// come from the tasks of the week; SOP, Ownership and Team work are given by
+// the TL.
+const PARTS = [
+    { key: 'duration', name: 'Duration', max: 20, auto: true },
+    { key: 'punctuality', name: 'Punctuality', max: 20, auto: true },
+    { key: 'sop', name: 'SOP', max: 15 },
+    { key: 'rework', name: 'Rework', max: 15, auto: true },
+    { key: 'ownership', name: 'Ownership', max: 15 },
+    { key: 'teamwork', name: 'Team work', max: 15 },
+];
+const TOTAL = PARTS.reduce((sum, part) => sum + part.max, 0);
+const HOUR = 3600000;
+const REWORK_MINUS = 5; // for each rework
+// Duration: each completed task counts by the time it took.
+const speedOf = (ms) => (ms <= 2 * HOUR ? 1 : ms <= 4 * HOUR ? 0.75 : ms <= 8 * HOUR ? 0.5 : 0.25);
+const round1 = (v) => Math.round(v * 10) / 10;
+
+// The 3 parts from the tasks. work: from weekWork. { key: { value, why } }
+function autoParts(work) {
+    const max = Object.fromEntries(PARTS.map((part) => [part.key, part.max]));
+    const done = work.list.filter((t) => t.done);
+    const duration = done.length
+        ? { value: round1((max.duration * done.reduce((sum, t) => sum + speedOf(t.ms), 0)) / done.length), why: `${done.length} completed; full marks up to 2 hrs, less for longer` }
+        : { value: 0, why: 'No task completed' };
+    const counted = work.done + work.overdue;
+    const punctuality = counted
+        ? { value: round1((max.punctuality * work.onTime) / counted), why: `${work.onTime} of ${counted} on time` }
+        : { value: max.punctuality, why: 'Nothing late' };
+    const n = work.rework.length;
+    const rework = { value: Math.max(0, max.rework - REWORK_MINUS * n), why: n ? `${n} rework, ${REWORK_MINUS} less each` : 'No rework' };
+    return { duration, punctuality, rework };
+}
+
+// All 6 parts and the total. row: the TL's scores, or null (not given yet).
+function weekScore(work, row) {
+    const auto = autoParts(work);
+    const parts = PARTS.map((part) => ({
+        ...part,
+        ...(part.auto ? auto[part.key] : { value: row ? row[part.key] : null, why: row ? 'Given by the TL' : 'TL has not given it yet' }),
+    }));
+    const total = round1(parts.reduce((sum, part) => sum + (part.value || 0), 0));
+    return { parts, total, complete: Boolean(row), remark: row?.remark || '' };
+}
+
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
 const hashPin = (pin, salt) => crypto.scryptSync(pin, salt, 32).toString('hex');
 
@@ -143,6 +199,30 @@ function openMarks(team, file = MARKS_FILE) {
 
     return {
         marksOf,
+
+        // The newest TL scores (SOP, Ownership, Team work) of each week. { week: row }
+        scoresOf(person) {
+            const weeks = {};
+            for (const row of db.all('SELECT * FROM scores WHERE person = ? ORDER BY id', [person])) weeks[row.week] = row;
+            return weeks;
+        },
+
+        // Only the TL gives SOP, Ownership and Team work.
+        giveScores({ by, person, week, sop, ownership, teamwork, remark = '' }, now = new Date()) {
+            if (!team.get(person)?.tl || team.get(person).tl !== by) throw new Error('Only the TL can give these marks.');
+            if (!openWeeks(now).includes(week)) throw new Error('This week is closed.');
+            const values = { sop, ownership, teamwork };
+            for (const part of PARTS.filter((x) => !x.auto)) {
+                const v = Number(values[part.key]);
+                if (!Number.isInteger(v) || v < 0 || v > part.max) throw new Error(`${part.name} must be a number from 0 to ${part.max}.`);
+                values[part.key] = v;
+            }
+            db.run(
+                `INSERT INTO scores (week, person, sop, ownership, teamwork, remark, given_by, given_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+                [week, person, values.sop, values.ownership, values.teamwork, String(remark).trim().slice(0, 500), by, now.toISOString()],
+            );
+        },
 
         // Makes a new PIN. Only its hash is saved, so it can be shown only once.
         newPin(name) {
@@ -214,4 +294,4 @@ function openMarks(team, file = MARKS_FILE) {
     };
 }
 
-module.exports = { parseTeam, loadTeam, openMarks, weekWork, weekOf, openWeeks, addDays, MAX_MARK };
+module.exports = { PARTS, TOTAL, autoParts, weekScore, parseTeam, loadTeam, openMarks, weekWork, weekOf, openWeeks, addDays, MAX_MARK };

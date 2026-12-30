@@ -8,7 +8,7 @@ const zlib = require('zlib');
 const crypto = require('crypto');
 const { formatDuration, toIsoDate, toShortDate, taskMs, taskNo } = require('./parse');
 const { buildPendingText, priorityOf, byPriority } = require('./list');
-const { weekWork, openWeeks, addDays, MAX_MARK } = require('./marks');
+const { weekWork, weekScore, openWeeks, addDays, MAX_MARK, PARTS, TOTAL } = require('./marks');
 const { buildDashboard, RECENT_DAYS } = require('./dashboard');
 const insights = require('./insights');
 const { barChart } = require('./charts');
@@ -211,6 +211,24 @@ const markForm = (person, week, old, title) => html`<form class="mark" method="p
 <label>Reason<input name="remark" maxlength="500" value="${old?.remark}" placeholder="Why this mark?"></label>
 <button>${old ? 'Change the mark' : 'Save the mark'}</button></form>`;
 
+// The mark of the week out of 100, part by part. own: the person sees their
+// own mark, so only the parts from the tasks are shown (the TL part is private).
+const scoreView = (score, own = false) => {
+    const parts = own ? score.parts.filter((part) => part.auto) : score.parts;
+    const total = own ? Math.round(parts.reduce((sum, part) => sum + part.value, 0) * 10) / 10 : score.total;
+    const max = own ? parts.reduce((sum, part) => sum + part.max, 0) : TOTAL;
+    const note = own ? 'From your tasks. SOP, Ownership and Team work are given by your TL.' : score.complete ? '' : 'TL part not given yet';
+    return html`<div class="score-card"><div class="score-total"><b>${total}</b><span>/ ${max}${note ? html`<small>${note}</small>` : ''}</span></div>
+<ul class="parts">${parts.map((part) => html`<li><span class="pname">${part.name}${part.auto ? html`<i>auto</i>` : ''}</span><span class="pbar"><i style="width:${part.value === null ? 0 : Math.round((part.value / part.max) * 100)}%"></i></span><b>${part.value === null ? '-' : part.value}<small>/${part.max}</small></b><small class="pwhy">${part.why}</small></li>`)}</ul>
+${score.remark && !own ? html`<p class="soft small" style="margin:8px 0 0">TL: ${score.remark}</p>` : ''}</div>`;
+};
+const scoreBox = (score) => html`<span class="mini-mark ${score.complete ? '' : 'empty'}"><small>/${TOTAL}</small>${score.total}</span>`;
+const scoreForm = (person, week, row) => html`<form class="mark" method="post" action="/score">
+<input type="hidden" name="person" value="${person}"><input type="hidden" name="week" value="${week}">
+<fieldset><legend>Your marks for ${person}</legend><div class="tl-parts">${PARTS.filter((part) => !part.auto).map((part) => html`<label><span>${part.name} <small>(0 to ${part.max})</small></span><input type="number" name="${part.key}" min="0" max="${part.max}" step="1" inputmode="numeric" required value="${row ? row[part.key] : ''}"></label>`)}</div></fieldset>
+<label>Reason<input name="remark" maxlength="500" value="${row?.remark}" placeholder="Why these marks?"></label>
+<button>${row ? 'Change the marks' : 'Save the marks'}</button></form>`;
+
 // readTasks() gives all rows of the bot's task table (a completed task then counts
 // for the person who finished it, see credit.js), readAreas() the machines with
 // their Todoist section.
@@ -270,23 +288,25 @@ function createMarksServer({ team, marks, readTasks: readRows, readAreas = () =>
         const tl = team.get(user).tl;
         const members = seesAll(user) ? workers() : membersOf(user);
         const withTl = members.filter((person) => team.get(person).tl);
-        const given = withTl.filter((person) => marks.marksOf(person)[week]?.TL).length;
+        const given = withTl.filter((person) => marks.scoresOf(person)[week]).length;
         const older = (person) => html`<a class="older" href="/history?person=${encodeURIComponent(person)}">Older weeks${icon('go')}</a>`;
-        const mine = tl && marks.marksOf(user)[week];
 
         return view(html`<div class="head"><h1>Marks</h1></div>
 <nav class="chips" aria-label="Week">${weeks.map((w, i) => html`<a href="/marks?week=${w}" ${current(w === week)}>${i ? 'Last week' : 'This week'}</a>`)}</nav>
-${error ? html`<p class="note wrong" role="alert">${error}</p>` : ''}${saved ? html`<p class="note" role="status">${icon('ok')}The mark is saved.</p>` : ''}
+${error ? html`<p class="note wrong" role="alert">${error}</p>` : ''}${saved ? html`<p class="note" role="status">${icon('ok')}The marks are saved.</p>` : ''}
 ${withTl.length === 0 ? '' : html`<section class="card sum"><div class="sum-top">${ring(Math.round((given / withTl.length) * 100), 'TL marks', `${given}/${withTl.length}`)}<div><span class="soft small">${weekName(week)}</span><h2 class="say">${given === withTl.length ? 'All marks are given' : `${withTl.length - given} still to give`}</h2>
-<span class="soft small">TM is the person's own mark, TL is the mark from the team leader.</span></div></div></section>`}
-${tl ? html`<section><div class="title"><h2>My work</h2><span class="soft small">${weekName(week)}</span></div><div class="card">${workView(weekWork(tasks, user, week, now()))}
-${mine?.TL ? html`${markView('My mark', mine.TM)}<p class="soft small">Your TL finished this week, so your mark cannot change.</p>` : markForm(user, week, mine?.TM, 'My mark for this week')}${older(user)}</div></section>` : ''}
+<span class="soft small">Out of ${TOTAL}: Duration, Punctuality and Rework come from the tasks. SOP, Ownership and Team work are given by the TL.</span></div></div></section>`}
+${tl ? html`<section><div class="title"><h2>My work</h2><span class="soft small">${weekName(week)}</span></div><div class="card">${(() => {
+    const work = weekWork(tasks, user, week, now());
+    return html`${scoreView(weekScore(work, marks.scoresOf(user)[week]), true)}${workView(work)}`;
+})()}${older(user)}</div></section>` : ''}
 ${members.length === 0 ? '' : html`<div class="title"><h2>Team</h2></div>${members.map((person) => {
-    const row = marks.marksOf(person)[week];
+    const row = marks.scoresOf(person)[week];
     const work = weekWork(tasks, person, week, now());
+    const score = weekScore(work, row);
     const hasTl = Boolean(team.get(person).tl);
-    return html`<details class="list person" ${person === show ? 'open' : ''}><summary class="row">${avatar(person)}<div>${person}<small>${workLine(work)}</small></div>${hasTl ? html`<span class="two-marks">${markBox('TM', row?.TM)}${markBox('TL', row?.TL)}</span>` : ''}</summary>
-<div class="inside">${workView(work)}${hasTl ? html`${markView('Own mark (TM)', row?.TM)}${team.get(person).tl === user ? markForm(person, week, row?.TL, `Your mark for ${person}`) : markView('TL mark', row?.TL)}` : html`<p class="soft small" style="margin:14px 0 0">This person has no TL, so no marks are given.</p>`}${older(person)}</div></details>`;
+    return html`<details class="list person" ${person === show ? 'open' : ''}><summary class="row">${avatar(person)}<div>${person}<small>${workLine(work)}</small></div>${hasTl ? scoreBox(score) : ''}</summary>
+<div class="inside">${scoreView(score)}${workView(work)}${hasTl ? (team.get(person).tl === user ? scoreForm(person, week, row) : '') : html`<p class="soft small" style="margin:14px 0 0">This person has no TL, so the TL part is not given.</p>`}${older(person)}</div></details>`;
 })}`}
 ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and no team members in team.json.</div>` : ''}`, user, { active: 'marks', title: 'Marks', back: MORE });
     }
@@ -356,14 +376,15 @@ ${people.length < 2 ? '' : html`<section><div class="title"><h2>Team</h2></div><
         const tasks = readTasks();
         const people = seesAll(user) ? workers() : membersOf(user);
         const withTl = people.filter((person) => team.get(person).tl);
-        const given = withTl.filter((person) => marks.marksOf(person)[week]?.TL).length;
-        const mine = marks.marksOf(user);
+        const given = withTl.filter((person) => marks.scoresOf(person)[week]).length;
+        const mine = marks.scoresOf(user);
+        const myScore = weekScore(weekWork(tasks, user, week, at), mine[week]);
         const pending = pendingOf(user, tasks).length;
         const own = buildDashboard(tasks, peopleOf(user), at).totals;
         const about = {
             photo: photo ? `Next: ${nextPhotoText(at)}` : 'The photo is off',
             marks: withTl.length ? `${given} of ${withTl.length} TL marks given this week`
-                : team.get(user).tl ? (mine[week]?.TM ? `My mark this week: ${mine[week].TM.mark}` : 'Give your mark for this week') : 'Weekly marks from 1 to 10',
+                : team.get(user).tl ? `From my tasks this week: ${myScore.parts.filter((x) => x.auto).reduce((sum, x) => sum + x.value, 0)} / ${PARTS.filter((x) => x.auto).reduce((sum, x) => sum + x.max, 0)}` : `Weekly marks out of ${TOTAL}`,
             pending: 'Share the list on WhatsApp',
             whatsapp: 'Each group message and what the bot did',
             history: Object.keys(mine).length ? `Weeks with marks: ${Object.keys(mine).length}` : 'No marks yet',
@@ -420,18 +441,14 @@ ${people.map((person) => {
     function historyPage(user, person) {
         const isTl = team.get(person)?.tl === user || (seesAll(user) && team.has(person));
         if (!isTl && person !== user) return null;
-        const weeks = marks.marksOf(person);
+        const weeks = marks.scoresOf(person);
+        const old = marks.marksOf(person); // marks from 1 to 10, before the 6 parts
         const tasks = readTasks();
         const kinds = isTl ? ['TM', 'TL'] : ['TM'];
-        const average = (kind) => {
-            const all = Object.values(weeks).filter((w) => w[kind]).map((w) => w[kind].mark);
-            return all.length ? all.reduce((a, b) => a + b) / all.length : null;
-        };
-        const averageRing = (kind) => {
-            const value = average(kind);
-            return ring(((value ?? 0) / MAX_MARK) * 100, kinds.length > 1 ? kind : 'Average', value === null ? '-' : value.toFixed(1));
-        };
-        const shown = Object.keys(weeks).filter((w) => kinds.some((k) => weeks[w][k])).sort().reverse();
+        const shown = Object.keys(weeks).sort().reverse();
+        const scores = shown.map((w) => weekScore(weekWork(tasks, person, w, now()), weeks[w]));
+        const average = scores.length ? scores.reduce((sum, x) => sum + x.total, 0) / scores.length : null;
+        const oldWeeks = Object.keys(old).filter((w) => !weeks[w] && kinds.some((k) => old[w][k])).sort().reverse();
         const title = person === user ? 'My history' : person;
         const since = addDays(toIsoDate(now()), -WORK_DAYS + 1);
         // One line for each task: completed (with the time it took), else started.
@@ -443,9 +460,10 @@ ${work.length === 0 ? html`<div class="card none">No work started or completed i
     : html`<ul class="list work">${work.map((e) => html`<li><a class="row" href="/task?id=${e.t.id}"><span class="sign ${e.kind.toLowerCase()}">${icon(e.kind === 'Started' ? 'history' : 'ok')}</span><div><span class="what">${taskNo(e.t)} · ${e.t.task_text}</span><small><b>${e.kind}</b> ${when(e.at)}${e.kind === 'Completed' ? ` · took ${time(taskMs(e.t))}` : ''}${e.t.area ? ` · ${insights.machineName(e.t.area)}` : ''}</small></div>${icon('go')}</a></li>`)}</ul>`}`;
         return view(html`<div class="head"><h1>${title}</h1></div>
 ${workList}
-${shown.length === 0 ? html`<div class="card none">${icon('marks')}No marks yet. They are shown here week by week.</div>` : html`<section class="card sum rings">${kinds.map(averageRing)}<div><b>Average mark</b><span class="soft small">of ${shown.length} week${shown.length === 1 ? '' : 's'}, from 1 to ${MAX_MARK}</span></div></section>
-<div class="title"><h2>Week by week</h2></div>${shown.map((w) => html`<section class="card week"><div class="week-name">${weekName(w)}<small>${workLine(weekWork(tasks, person, w, now()))}</small></div>
-${kinds.map((k) => markView(k === 'TL' ? 'TL mark' : person === user ? 'My mark' : 'Own mark (TM)', weeks[w][k]))}</section>`)}`}`, user, {
+${shown.length === 0 ? html`<div class="card none">${icon('marks')}No marks yet. They are shown here week by week.</div>` : html`<section class="card sum rings">${isTl ? html`${ring(Math.round(average), 'Average', average.toFixed(1))}<div><b>Average mark</b><span class="soft small">of ${shown.length} week${shown.length === 1 ? '' : 's'}, out of ${TOTAL}</span></div>` : html`<div><b>Week by week</b><span class="soft small">The part from your tasks. Your TL gives the rest.</span></div>`}</section>
+<div class="title"><h2>Week by week</h2></div>${shown.map((w, i) => html`<section class="card week"><div class="week-name">${weekName(w)}<small>${workLine(weekWork(tasks, person, w, now()))}</small></div>${scoreView(scores[i], !isTl)}</section>`)}`}
+${oldWeeks.length === 0 ? '' : html`<div class="title"><h2>Older marks (1 to ${MAX_MARK})</h2></div>${oldWeeks.map((w) => html`<section class="card week"><div class="week-name">${weekName(w)}</div>
+${kinds.map((k) => markView(k === 'TL' ? 'TL mark' : person === user ? 'My mark' : 'Own mark (TM)', old[w][k]))}</section>`)}`}`, user, {
             active: person === user ? 'history' : 'marks',
             title,
             back: person === user ? MORE : { href: '/marks', name: 'Marks' },
@@ -727,6 +745,14 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
                 return go('/', `wb_session=; HttpOnly; SameSite=Lax; Max-Age=0; Path=/${secure}`);
             }
             if (!user) return go('/');
+            if (url.pathname === '/score') {
+                try {
+                    marks.giveScores({ ...form, by: user }, now());
+                } catch (error) {
+                    return send(400, marksPage(user, form.week, { show: form.person, error: error.message }));
+                }
+                return go(`/marks?${new URLSearchParams({ week: form.week, saved: form.person })}`);
+            }
             if (url.pathname === '/mark') {
                 try {
                     marks.giveMark({ ...form, by: user }, now());

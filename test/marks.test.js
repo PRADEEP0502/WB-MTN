@@ -93,7 +93,7 @@ test('the web page', async (t) => {
                 const r = await fetch(base + path, { headers: { cookie } });
                 return [r.status, await r.text()];
             },
-            mark: (form, headers) => post('/mark', { week, ...form }, { cookie, ...headers }),
+            score: (form, headers) => post('/score', { week, ...form }, { cookie, ...headers }),
         };
     };
 
@@ -118,17 +118,20 @@ test('the web page', async (t) => {
     const boss = await logIn('BOSS');
     const other = await logIn('OTHER');
 
-    assert.equal((await vt.mark({ person: 'VT', mark: 9, remark: '<script>x' })).status, 303);
+    // Only the TL gives SOP, Ownership and Team work; the rest comes from the tasks.
+    const parts = { sop: 12, ownership: 10, teamwork: 14 };
+    assert.equal((await vt.score({ person: 'VT', ...parts })).status, 400);
+    assert.equal((await boss.score({ person: 'VT', ...parts, sop: 16 })).status, 400);
+    assert.equal((await boss.score({ person: 'VT', ...parts, remark: '<script>x secret reason' })).status, 303);
     const [, bossHome] = await boss.get('/marks');
-    assert.match(bossHome, /9 \/ 10/);
-    assert.match(bossHome, /&#60;script&#62;x/);
+    assert.match(bossHome, /SOP<\/span>[\s\S]*?<b>12<small>\/15/);
+    assert.match(bossHome, /Duration<i>auto/);
+    assert.match(bossHome, /&#60;script&#62;x secret reason/);
     assert.match(bossHome, /open &#60;b&#62;/);
     assert.equal(bossHome.includes('<script'), false);
-
-    assert.equal((await boss.mark({ person: 'VT', mark: 4, remark: 'secret reason' })).status, 303);
-    assert.equal((await other.mark({ person: 'VT', mark: 1 })).status, 400);
-    assert.match((await boss.get(`/marks?week=${week}&saved=VT`))[1], /The mark is saved/);
-    assert.equal((await boss.mark({ person: 'VT', mark: 1 }, { origin: 'http://evil.test' })).status, 403);
+    assert.equal((await other.score({ person: 'VT', ...parts })).status, 400);
+    assert.match((await boss.get(`/marks?week=${week}&saved=VT`))[1], /The marks are saved/);
+    assert.equal((await boss.score({ person: 'VT', ...parts }, { origin: 'http://evil.test' })).status, 403);
     const vtHistory = (await boss.get('/history?person=VT'))[1];
     assert.match(vtHistory, /secret reason/);
     // The work VT started and completed, newest first.
@@ -139,21 +142,21 @@ test('the web page', async (t) => {
     for (const name of ['CHIEF', 'ADMIN']) {
         const top = await logIn(name);
         const [, home] = await top.get('/marks');
-        assert.match(home, /TL mark<small><span>4 \/ 10/);
-        assert.equal(home.includes('action="/mark"'), false);
+        assert.match(home, /secret reason/);
+        assert.equal(home.includes('action="/score"'), false);
         assert.equal(home.includes('My history'), false);
         assert.match((await top.get('/history?person=VT'))[1], /secret reason/);
         assert.match((await top.get('/'))[1], /href="\/task\?id=4"/);
         assert.equal((await top.get('/task?id=4'))[0], 200);
         assert.equal((await top.get('/pending'))[0], 200);
-        assert.equal((await top.mark({ person: 'VT', mark: 1 })).status, 400);
+        assert.equal((await top.score({ person: 'VT', ...parts })).status, 400);
     }
 
     // The TM and other TLs do not see the TL mark.
     for (const path of ['/', '/marks', '/history?person=VT']) {
         const [status, body] = await vt.get(path);
         assert.equal(status, 200);
-        assert.equal(body.includes('secret reason') || body.includes('4 / 10'), false, path);
+        assert.equal(body.includes('secret reason') || body.includes('>SOP<'), false, path);
     }
     assert.equal((await other.get('/history?person=VT'))[0], 403);
     assert.equal((await vt.get('/history?person=RK'))[0], 403);
@@ -356,4 +359,21 @@ test('the WhatsApp page shows each message and what the bot did', async (t) => {
     assert.match((await as('BOSS', '/whatsapp?day=yesterday'))[1], /yesterday work/);
     assert.match((await as('CHIEF', '/more'))[1], /href="\/whatsapp"/);
     assert.equal((await as('VT', '/whatsapp'))[0], 403);
+});
+
+test('weekly mark: 6 parts out of 100', () => {
+    const { weekScore, TOTAL } = require('../src/marks');
+    const H = 3600000;
+    const work = {
+        list: [{ done: true, ms: 1 * H }, { done: true, ms: 6 * H }, { done: false }],
+        done: 2, onTime: 1, overdue: 1, rework: [{ no: '05-1' }],
+    };
+    const score = weekScore(work, { sop: 12, ownership: 10, teamwork: 15, remark: 'ok' });
+    const value = Object.fromEntries(score.parts.map((p) => [p.key, p.value]));
+    // Duration: (1 + 0.5) / 2 of 20. Punctuality: 1 of 3 on time. Rework: 15 - 5.
+    assert.deepEqual(value, { duration: 15, punctuality: 6.7, sop: 12, rework: 10, ownership: 10, teamwork: 15 });
+    assert.equal(score.total, 68.7);
+    assert.equal(TOTAL, 100);
+    const none = weekScore({ list: [], done: 0, onTime: 0, overdue: 0, rework: [] }, null);
+    assert.deepEqual([none.total, none.complete], [35, false]);
 });

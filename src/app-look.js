@@ -194,6 +194,16 @@ input:focus, select:focus, textarea:focus { border-color: var(--main); outline: 
 textarea { min-height: 320px; }
 button, .button { font: inherit; font-weight: 600; background: var(--main); color: #fff; border: 0; border-radius: 13px; padding: 12px 22px; min-height: 48px; cursor: pointer; }
 .button { display: block; text-align: center; }
+.score-card { margin: 12px 0 0; }
+.score-total { display: flex; align-items: baseline; gap: 6px; } .score-total > b { font-size: 2.2rem; font-weight: 800; color: var(--good); font-variant-numeric: tabular-nums; }
+.score-total span { color: var(--soft); } .score-total small { display: block; font-size: .78rem; color: var(--warn); }
+.parts { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 9px; }
+.parts li { display: grid; grid-template-columns: 7.2rem 1fr 3.4rem; align-items: center; gap: 4px 10px; }
+.parts .pname { font-size: .86rem; } .parts .pname i { font-style: normal; font-size: .66rem; color: var(--soft); background: var(--card2); border-radius: 99px; padding: 1px 6px; margin-left: 5px; }
+.parts .pbar { height: 7px; border-radius: 99px; background: var(--card2); overflow: hidden; } .parts .pbar i { display: block; height: 100%; background: var(--good); border-radius: 99px; }
+.parts b { text-align: right; font-variant-numeric: tabular-nums; } .parts b small { color: var(--soft); font-weight: 400; font-size: .72rem; }
+.parts .pwhy { grid-column: 1 / -1; color: var(--soft); font-size: .74rem; margin-top: -4px; }
+.tl-parts { display: grid; gap: 10px; } .tl-parts label { display: grid; gap: 4px; } .tl-parts small { color: var(--soft); }
 form.mark { display: grid; gap: 14px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
 .search { position: relative; } .search svg { position: absolute; left: 14px; top: 14px; width: 20px; height: 20px; color: var(--soft); }
 .search input { padding-left: 44px; margin: 0; background: var(--card); -webkit-appearance: none; appearance: none; }
