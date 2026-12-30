@@ -46,7 +46,7 @@ const { isPhotoCaption } = require('./pending-photo');
 
 // assigneeId(person) gives the Todoist user that the task is assigned to, or null.
 // memberName(uid) gives the name of a Todoist project member.
-function createTracker({ db, todoist, people, readVoice, areas = () => [], senderPlaces = {}, pmtGroups = [], assigneeId = () => null, memberName = () => null, defaultPerson = null, log: print = console.log }) {
+function createTracker({ db, todoist, people, readVoice, areas = () => [], senderPlaces = {}, pmtGroups = [], pmtAreas = () => [], pmtHome = () => null, assigneeId = () => null, memberName = () => null, defaultPerson = null, log: print = console.log }) {
     // While a message is handled, the log lines are also kept for it (the app's WhatsApp page).
     let notes = null;
     const log = (...parts) => {
@@ -161,16 +161,19 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
     };
 
     // The machine header task it goes under, and its Todoist title.
+    const isPmt = (task) => pmtGroups.includes(task.group_id);
     function placeOf(task) {
-        const list = areas();
+        // Work from the PMT group: a machine of the PMT projects.
+        const pmt = isPmt(task) && pmtAreas().length > 0;
+        const list = pmt ? pmtAreas() : areas();
         const fromPlace = senderPlaces[String(task.assigned_by || '').trim().toLowerCase()];
         const area = (task.area && areaByName(task.area, list)) || findArea(task.task_text, list)
             || (fromPlace && areaByName(fromPlace, list)) || null;
         // The machine as said ("S3"), else the short name of the place ("6T").
         const machine = task.machine || (area ? shortAreaName(area.name) : '');
         // The location is the department of the machine (Finishing, Dyeing...).
-        const location = area ? departmentOf(area.section) : '';
-        return { area, title: buildTitle(new Date(task.assigned_at), task.task_text, machine, task, location) };
+        const location = !area ? '' : pmt ? area.section : departmentOf(area.section);
+        return { area, pmt, title: buildTitle(new Date(task.assigned_at), task.task_text, machine, task, location) };
     }
 
     // A voice task that was read after it was made: its new text, or removed.
@@ -278,7 +281,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
             const person = people.find((p) => p.name === task.assignee);
             if (!person) throw new Error(`"${task.assignee}" is no longer in config.json`);
             const voice = sql.voice.get(task.group_id, task.wa_msg_id.split('#')[0]);
-            const { area, title } = placeOf(task);
+            const { area, pmt, title } = placeOf(task);
             const details = {
                 title,
                 // Who gave the work (text or voice message).
@@ -291,19 +294,26 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
                 ...(assigneeId(task.assignee) && { responsibleUid: assigneeId(task.assignee) }),
             };
             let created;
+            // PMT work goes in the PMT project, in the section of its machine. Not
+            // under the machine's header: it repeats, and Todoist opens the finished
+            // sub-tasks of a repeating task again.
+            const home = { ...details, sectionId: undefined, projectId: pmtHome() };
+            const place = pmt
+                ? (area ? { ...details, sectionId: area.sectionId || undefined, projectId: area.projectId } : home)
+                : area ? { ...details, parentId: area.id } : details;
             try {
-                created = await todoist.createTask(area ? { ...details, parentId: area.id } : details);
+                created = await todoist.createTask(place);
             } catch (error) {
                 // The machine's header task was deleted or moved: use the person's section.
                 if (!area || ![400, 404].includes(error.status)) throw error;
                 log(`[Todoist] Could not put it under "${area.name}": ${error.message}`);
-                created = await todoist.createTask(details);
+                created = await todoist.createTask(pmt ? home : details);
             }
             taskId = created.id;
             sql.setTodoistId.run(taskId, task.id);
             // The app's Machines page shows it under the machine found here too.
             if (area && !task.area) sql.setArea.run(area.name, task.group_id, task.wa_msg_id);
-            const where = area && String(created.parent_id) === area.id ? ` (under ${area.name})` : '';
+            const where = pmt ? ` (PMT${area ? `, ${area.project} / ${area.name}` : ''})` : area && String(created.parent_id) === area.id ? ` (under ${area.name})` : '';
             log(`[Todoist] Added for ${task.assignee}${where}: ${title}`);
         }
         if (task.status !== 'completed') return;

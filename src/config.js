@@ -62,6 +62,12 @@ function loadPmtGroups() {
     return ids;
 }
 
+// TODOIST_PMT_PROJECTS: the Todoist PMT projects (comma between IDs). Work from
+// the PMT group goes there, in the section of its machine.
+function loadPmtProjects() {
+    return (process.env.TODOIST_PMT_PROJECTS || '').split(',').map((id) => id.trim()).filter(Boolean);
+}
+
 function loadGroupIds() {
     const ids = [...new Set([...(process.env.WA_GROUP_IDS || '').split(','), ...loadPmtGroups()]
         .map((id) => id.trim())
@@ -141,4 +147,4 @@ function loadPendingPhoto(groupIds) {
     return { groupId, groupIds, times, pmtGroups: loadPmtGroups() }; // the photo shows the tasks of all groups
 }
 
-module.exports = { loadPmtGroups, loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadSenderPlaces, loadGroupIds, loadPeople, parsePeople };
+module.exports = { loadPmtProjects, loadPmtGroups, loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadSenderPlaces, loadGroupIds, loadPeople, parsePeople };

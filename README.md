@@ -181,6 +181,11 @@ PMT work has its own WhatsApp group. Put its ID in `.env` as `PMT_GROUP_IDS` (ru
 - In the pending photo: a purple PMT mark before the work.
 - The PMT group gets its own photo at 07:00 and 19:00 with only the PMT work, titled **PMT Report**.
 
+The Todoist PMT projects (`TODOIST_PMT_PROJECTS` in .env, comma between the IDs) have a header task for each machine (`* 6T`) with repeating checks under it. With them:
+
+- Work from the PMT group goes to the PMT project, in the **section of its machine** ("6T, steam trap leaking" goes to PMT-SOFTFLOW BULK, section SOFTFLOW BULK). It is not put under the header task, because Todoist opens the finished sub-tasks of a repeating task again. Work with no machine goes to the project with COMMON in its name. The location in the title is the section name.
+- The app has a **PMT checklist** page (More → PMT checklist): every machine with its checks, overdue first. A check ticked in Todoist moves to its next date; a check whose date has passed is overdue. The bot reads the PMT projects every 15 minutes.
+
 ## Pending work photo
 
 At 7:00 am and 7:00 pm, Monday to Saturday, the bot sends a photo of the pending work of all groups in `WA_GROUP_IDS` to one group.

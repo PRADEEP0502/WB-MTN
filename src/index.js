@@ -1,9 +1,10 @@
 'use strict';
 
 const cron = require('node-cron');
-const { loadPmtGroups, loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadSenderPlaces, loadGroupIds, loadPeople } = require('./config');
+const { loadPmtProjects, loadPmtGroups, loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadSenderPlaces, loadGroupIds, loadPeople } = require('./config');
 const { parseAreas } = require('./areas');
-const { openDb, saveAreas } = require('./db');
+const { openDb, saveAreas, savePmt } = require('./db');
+const { pmtAreas, pmtChecklist } = require('./pmt');
 const { createExporter } = require('./pmi-export');
 const { createTodoist } = require('./todoist');
 const { createTracker } = require('./tracker');
@@ -60,6 +61,35 @@ async function main() {
     if (areaProject) console.log(`Machines and places from Todoist: ${areaList.length}`);
     const areas = () => areaList;
 
+    // PMT projects: their machines (for work from the PMT group) and the checklist
+    // for the app. Read every 15 minutes, so a check done in Todoist shows soon.
+    const pmtProjectIds = loadPmtProjects();
+    let pmtAreaList = [];
+    let pmtProjectList = [];
+    async function loadPmt() {
+        if (!pmtProjectIds.length) return;
+        try {
+            const [projects, sections] = await Promise.all([todoist.listProjects(), todoist.listSections()]);
+            pmtProjectList = pmtProjectIds.map((id) => projects.find((p) => String(p.id) === id)).filter(Boolean);
+            const tasks = new Map();
+            for (const p of pmtProjectList) tasks.set(String(p.id), await todoist.listTasks(p.id));
+            pmtAreaList = pmtProjectList.flatMap((p) => pmtAreas(p, tasks.get(String(p.id)), sections));
+            const file = openDb();
+            try {
+                savePmt(file, pmtChecklist(pmtProjectList, (id) => tasks.get(String(id)), sections));
+            } finally {
+                file.close();
+            }
+        } catch (error) {
+            console.error('[Error] Could not read PMT from Todoist:', error.message);
+        }
+    }
+    await loadPmt();
+    if (pmtProjectIds.length) console.log(`PMT projects: ${pmtProjectList.map((p) => p.name).join(', ')} (${pmtAreaList.length} machines)`);
+    // Work from the PMT group with no machine goes to this project: the one for
+    // common work, else the first.
+    const pmtHome = () => (pmtProjectList.find((p) => /common/i.test(p.name)) || pmtProjectList[0])?.id || null;
+
     // In Todoist every new task is assigned to TODOIST_ASSIGNEE. Without it, to the
     // person who must do it ("todoist" in config.json: their Gmail or Todoist name).
     // "todoist" is also used to import tasks assigned to a person by hand in Todoist.
@@ -112,7 +142,7 @@ async function main() {
         console.log('GEMINI_API_KEY is empty in .env, so voice messages are not analyzed.');
     }
     const tracker = createTracker({
-        db, todoist, people, readVoice, areas, senderPlaces: loadSenderPlaces(), pmtGroups: loadPmtGroups(),
+        db, todoist, people, readVoice, areas, senderPlaces: loadSenderPlaces(), pmtGroups: loadPmtGroups(), pmtAreas: () => pmtAreaList, pmtHome,
         assigneeId: (person) => assignee?.id ?? personUid.get(person) ?? null,
         memberName: (uid) => memberNames.get(String(uid)) || null,
         defaultPerson,
@@ -314,6 +344,7 @@ async function main() {
     // WhatsApp sometimes does not tell us about a new message (seen with messages
     // from the phone of the same number). So the latest messages are also read
     // every 2 minutes; a message that was already handled is skipped.
+    cron.schedule('7,22,37,52 * * * *', () => loadPmt());
     cron.schedule('*/2 * * * *', () => {
         if (ready && !restarting) enqueue(() => catchUp(50));
         // A voice message that waits for Gemini is tried again when its time comes.

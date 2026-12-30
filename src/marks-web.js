@@ -13,6 +13,7 @@ const { buildDashboard, RECENT_DAYS } = require('./dashboard');
 const insights = require('./insights');
 const { barChart } = require('./charts');
 const { photoCard } = require('./pending-photo');
+const { pmtCounts } = require('./pmt');
 const look = require('./app-look');
 const { creditTasks, teamMember, OTHER_PERSON } = require('./credit');
 
@@ -57,6 +58,7 @@ const roleName = (opts) => (opts.role ? `${opts.role} · sees everybody` : opts.
 
 // The pages that are under "More" on a phone: key, address, name.
 const extraLinks = (user, opts) => [
+    ['pmt', '/pmt', 'PMT checklist'],
     ['photo', '/photo', 'Pending photo'],
     ['marks', '/marks', 'Marks'],
     ...(opts.tl || opts.role ? [['pending', '/pending', 'Pending tasks']] : []),
@@ -233,7 +235,7 @@ const scoreForm = (person, week, row) => html`<form class="mark" method="post" a
 // for the person who finished it, see credit.js), readAreas() the machines with
 // their Todoist section.
 // photo: { groupId, groupIds, times } of the pending work photo, or null.
-function createMarksServer({ team, marks, readTasks: readRows, readAreas = () => [], readMessages = () => ({ messages: [], voices: [] }), photo = null, now = () => new Date() }) {
+function createMarksServer({ team, marks, readTasks: readRows, readAreas = () => [], readPmt = () => null, readMessages = () => ({ messages: [], voices: [] }), photo = null, now = () => new Date() }) {
     const files = { ...look.publicFiles(), [STYLE_FILE]: { type: 'text/css; charset=utf-8', body: look.STYLE, keep: true } };
     for (const file of Object.values(files)) {
         if (/css|manifest/.test(file.type)) file.gzip = zlib.gzipSync(file.body);
@@ -385,6 +387,7 @@ ${people.length < 2 ? '' : html`<section><div class="title"><h2>Team</h2></div><
             photo: photo ? `Next: ${nextPhotoText(at)}` : 'The photo is off',
             marks: withTl.length ? `${given} of ${withTl.length} TL marks given this week`
                 : team.get(user).tl ? `From my tasks this week: ${myScore.parts.filter((x) => x.auto).reduce((sum, x) => sum + x.value, 0)} / ${PARTS.filter((x) => x.auto).reduce((sum, x) => sum + x.max, 0)}` : `Weekly marks out of ${TOTAL}`,
+            pmt: (() => { const c = pmtCounts((readPmt()?.projects || []).flatMap((p) => p.machines.flatMap((m) => m.items)), toIsoDate(at)); return c.all ? `${c.overdue} overdue of ${c.all} checks` : 'Planned maintenance checks'; })(),
             pending: 'Share the list on WhatsApp',
             whatsapp: 'Each group message and what the bot did',
             history: Object.keys(mine).length ? `Weeks with marks: ${Object.keys(mine).length}` : 'No marks yet',
@@ -398,7 +401,7 @@ ${people.length < 2 ? '' : html`<section><div class="title"><h2>Team</h2></div><
         return view(html`<div class="head"><h1>More</h1></div>
 <section class="hero profile"><span class="who-am-i">${avatar(user, 'big')}<span><strong>${user}</strong>${roleName(opts)}</span></span>
 <ul><li><b>${own.open}</b>Pending</li><li><b>${own.overdue}</b>Overdue</li><li><b>${own.doneWeek}</b>Completed this week</li></ul></section>
-${group('Work', ['whatsapp', 'pending', 'photo'])}${group('Performance', ['marks', 'history'])}
+${group('Work', ['pmt', 'whatsapp', 'pending', 'photo'])}${group('Performance', ['marks', 'history'])}
 <div class="install"><div class="title"><h2>App</h2></div><div class="list"><details><summary class="row"><span class="sign phone">${icon('phone')}</span><div>Put the app on my phone<small>iPhone and Android</small></div></summary>
 <div class="inside"><h3>iPhone</h3><ol class="steps"><li>Open this page in <b>Safari</b></li><li>Press <b>Share</b></li><li>Press <b>Add to Home Screen</b></li></ol>
 <h3>Android</h3><ol class="steps"><li>Open this page in <b>Chrome</b></li><li>Press the <b>three dots</b></li><li>Press <b>Install app</b> or <b>Add to Home screen</b></li></ol>
@@ -536,6 +539,34 @@ ${done ? row('Completed by', t.completed_by || '-') : ''}
 ${row(done ? 'Time taken' : 'Pending for', `${time(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} `)}
 ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/task/${t.todoist_task_id}">Open in Todoist</a>` : 'Not in Todoist yet')}
 </dl>`, user, { active: 'tasks', title: `Task ${taskNo(t)}`, back });
+    }
+
+    // PMT: the repeating checks of the Todoist PMT projects, machine by machine.
+    function pmtPage(user, askedProject) {
+        const list = readPmt();
+        const today = toIsoDate(now());
+        const head = html`<div class="head"><h1>PMT checklist</h1></div>`;
+        if (!list || !list.projects?.length) {
+            return view(html`${head}<div class="card none">No PMT checklist yet. Put the Todoist PMT projects in .env (TODOIST_PMT_PROJECTS).</div>`, user, { active: 'pmt', title: 'PMT', back: MORE });
+        }
+        const projects = list.projects.map((p, i) => ({ ...p, i, counts: pmtCounts(p.machines.flatMap((m) => m.items), today) }));
+        const shown = projects.find((p) => String(p.i) === askedProject) || projects[0];
+        const all = pmtCounts(projects.flatMap((p) => p.machines.flatMap((m) => m.items)), today);
+        const dueText = (item) => !item.due ? 'No date'
+            : item.due < today ? `Overdue ${days(insights.daysBetween(item.due, today))}`
+            : item.due === today ? 'Today' : `Next ${toShortDate(item.due)}`;
+        const state = (item) => (!item.due ? '' : item.due < today ? 'overdue' : item.due === today ? 'today' : 'done');
+        const machines = shown.machines.map((m) => ({ ...m, counts: pmtCounts(m.items, today) }))
+            .sort((a, b) => b.counts.overdue - a.counts.overdue || b.counts.dueToday - a.counts.dueToday || a.name.localeCompare(b.name));
+        const order = (a, b) => (a.due || '9').localeCompare(b.due || '9');
+        return view(html`${head}
+<div class="tiles">${[['Overdue', all.overdue, all.overdue ? 'alert' : ''], ['Due today', all.dueToday, ''], ['Up to date', all.ok, all.ok ? 'ok' : '']].map(([name, n, kind]) => html`<span class="tile ${kind}"><b>${n}</b>${name}</span>`)}</div>
+<nav class="chips" aria-label="PMT project">${projects.map((p) => html`<a href="/pmt?project=${p.i}" ${current(p === shown)}>${p.name}${p.counts.overdue ? html` <b>${p.counts.overdue}</b>` : ''}</a>`)}</nav>
+<section><div class="title"><h2>${shown.name}</h2><span class="soft small">${shown.counts.overdue} overdue · ${shown.counts.all} checks</span></div>
+${machines.map((m) => html`<details class="list person pmt-machine"><summary class="row"><span class="sign pmt">${icon('pmt')}</span><div>${m.name}<small>${m.section ? `${m.section} · ` : ''}${m.counts.all} checks</small></div>${m.counts.overdue ? html`<span class="pill overdue">${m.counts.overdue} overdue</span>` : m.counts.dueToday ? html`<span class="pill">${m.counts.dueToday} today</span>` : html`<span class="pill done">Up to date</span>`}</summary>
+<ul class="plain checks">${[...m.items].sort(order).map((item) => html`<li class="${state(item)}"><span>${item.text}</span><small>${item.every ? `${item.every} · ` : ''}<b>${dueText(item)}</b></small></li>`)}</ul></details>`)}
+</section>
+<p class="soft small foot">From the Todoist PMT projects${list.at ? `, read at ${when(list.at)}` : ''}. A check that is ticked in Todoist moves to its next date. Overdue: its date has passed and it was not ticked.</p>`, user, { active: 'pmt', title: 'PMT', back: MORE });
     }
 
     function machinesPage(user) {
@@ -764,7 +795,7 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
         }
         if (req.method === 'GET') {
             if (url.pathname === '/dashboard') return go('/'); // the old address
-            const pages = ['/', '/marks', '/more', '/history', '/pending', '/tasks', '/task', '/machines', '/charts', '/photo', '/whatsapp'];
+            const pages = ['/', '/marks', '/more', '/history', '/pending', '/tasks', '/task', '/machines', '/charts', '/photo', '/whatsapp', '/pmt'];
             if (!pages.includes(url.pathname)) return send(404, plainPage('Page not found'));
             if (!user) return send(200, loginPage());
             if (url.pathname === '/') return send(200, homePage(user));
@@ -772,6 +803,7 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
             if (url.pathname === '/marks') return send(200, marksPage(user, url.searchParams.get('week'), { show: url.searchParams.get('saved'), saved: url.searchParams.has('saved') }));
             if (url.pathname === '/tasks') return send(200, tasksPage(user, url.searchParams));
             if (url.pathname === '/machines') return send(200, machinesPage(user));
+            if (url.pathname === '/pmt') return send(200, pmtPage(user, url.searchParams.get('project')));
             if (url.pathname === '/charts') return send(200, reportsPage(user, url.searchParams.get('days'), url.searchParams.get('at')));
             if (url.pathname === '/photo') return send(200, photoPage(user));
             if (url.pathname === '/whatsapp') {

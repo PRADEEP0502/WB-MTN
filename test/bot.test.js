@@ -85,7 +85,7 @@ test('only office hours (8 am to 8 pm) are counted, not Sunday', () => {
 });
 
 let assigneeIdForTest = null;
-function setup({ readVoice, areas, pmtGroups } = {}) {
+function setup({ readVoice, areas, pmtGroups, pmtAreas, pmtHome } = {}) {
     const calls = [];
     const state = { fail: false };
     const step = (name, result) => async (...args) => {
@@ -100,7 +100,7 @@ function setup({ readVoice, areas, pmtGroups } = {}) {
         getTask: async () => state.remote,
     };
     const db = openDb(':memory:');
-    const tracker = createTracker({ db, todoist, people, readVoice, areas, pmtGroups, assigneeId: (person) => (typeof assigneeIdForTest === 'function' ? assigneeIdForTest(person) : assigneeIdForTest), log: () => {} });
+    const tracker = createTracker({ db, todoist, people, readVoice, areas, pmtGroups, pmtAreas, pmtHome, assigneeId: (person) => (typeof assigneeIdForTest === 'function' ? assigneeIdForTest(person) : assigneeIdForTest), log: () => {} });
     const start = assigned.getTime() / 1000;
     const msg = (id, body, hours = 0, quotedId = null, groupId = 'g') => ({
         id, groupId, body, quotedId, sender: 'HOD', timestamp: start + hours * 3600, mentions: [],
@@ -115,6 +115,19 @@ test('PMT group: the task has the Todoist label PMT', async () => {
     await tracker.handle(msg('p2', '@VT bring the key'));
     const made = calls.filter(([n]) => n === 'create').map(([, d]) => d.labels || []);
     assert.deepEqual(made, [['PMT'], []]);
+});
+
+test('PMT group: the task goes to the PMT project, in the section of its machine', async () => {
+    const { pmtAreas } = require('../src/pmt');
+    const list = pmtAreas({ id: 'P1', name: 'PMT-SOFTFLOW BULK' }, [{ id: 'h6', content: '* 6T', section_id: 'S1' }], [{ id: 'S1', project_id: 'P1', name: 'SOFTFLOW BULK' }]);
+    const { calls, tracker, msg } = setup({ pmtGroups: ['pmt@g.us'], pmtAreas: () => list, pmtHome: () => 'P9' });
+    await tracker.handle(msg('p1', '@VT 6T, steam trap, leaking', 0, null, 'pmt@g.us'));
+    await tracker.handle(msg('p2', '@VT generator oil change', 0, null, 'pmt@g.us'));
+    const made = calls.filter(([n]) => n === 'create').map(([, d]) => [d.title.replace(/, \d\d\.\d\d\.\d\d,/, ','), d.parentId, d.sectionId, d.projectId, d.labels]);
+    assert.deepEqual(made, [
+        ['01, 6T, SOFTFLOW BULK, Steam trap, leaking, IDD:', undefined, 'S1', 'P1', ['PMT']],
+        ['02, General, generator oil change, IDD:', undefined, undefined, 'P9', ['PMT']],
+    ]);
 });
 
 test('task is created once, then closed by a quoted done', async () => {

@@ -99,6 +99,11 @@ CREATE INDEX IF NOT EXISTS messages_sent ON messages (sent_at);
 CREATE TABLE IF NOT EXISTS area_list (
     id   INTEGER PRIMARY KEY CHECK (id = 1),
     json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS pmt_list (
+    id   INTEGER PRIMARY KEY CHECK (id = 1),
+    json TEXT NOT NULL,
+    at   TEXT NOT NULL
 );`;
 
 // The library locks with a "<file>.lock" folder, held only for a moment. If the
@@ -162,6 +167,13 @@ function openDb(file = DB_FILE) {
 const saveAreas = (db, areas) =>
     db.prepare('INSERT OR REPLACE INTO area_list (id, json) VALUES (1, ?)')
         .run(JSON.stringify(areas.map(({ name, section }) => ({ name, section }))));
+// The PMT checklist from Todoist (see pmt.js), for the app.
+const savePmt = (db, list, at = new Date()) =>
+    db.prepare('INSERT OR REPLACE INTO pmt_list (id, json, at) VALUES (1, ?, ?)').run(JSON.stringify(list), at.toISOString());
+const readPmt = (db) => {
+    const row = db.prepare('SELECT json, at FROM pmt_list WHERE id = 1').get();
+    return row ? { ...JSON.parse(row.json), at: row.at } : null;
+};
 const readAreas = (db) => JSON.parse(db.prepare('SELECT json FROM area_list WHERE id = 1').get()?.json || '[]');
 
-module.exports = { DB_FILE, openDb, removeStaleLock, saveAreas, readAreas };
+module.exports = { DB_FILE, openDb, removeStaleLock, saveAreas, readAreas, savePmt, readPmt };

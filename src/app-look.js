@@ -203,6 +203,9 @@ button, .button { font: inherit; font-weight: 600; background: var(--main); colo
 .parts .pbar { height: 7px; border-radius: 99px; background: var(--card2); overflow: hidden; } .parts .pbar i { display: block; height: 100%; background: var(--good); border-radius: 99px; }
 .parts b { text-align: right; font-variant-numeric: tabular-nums; } .parts b small { color: var(--soft); font-weight: 400; font-size: .72rem; }
 .parts .pwhy { grid-column: 1 / -1; color: var(--soft); font-size: .74rem; margin-top: -4px; }
+.checks { margin: 0; padding: 4px 16px 12px; } .checks li { display: grid; gap: 2px; padding: 9px 0; border-top: 1px solid var(--line); font-size: .9rem; }
+.checks small { color: var(--soft); font-size: .76rem; } .checks li.overdue b { color: var(--warn); } .checks li.today b { color: var(--text); } .checks li.done b { color: var(--good); font-weight: 500; }
+.sign.pmt { color: #c4b5fd; background: rgba(139, 92, 246, .16); }
 .tl-parts { display: grid; gap: 10px; } .tl-parts label { display: grid; gap: 4px; } .tl-parts small { color: var(--soft); }
 form.mark { display: grid; gap: 14px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
 .search { position: relative; } .search svg { position: absolute; left: 14px; top: 14px; width: 20px; height: 20px; color: var(--soft); }

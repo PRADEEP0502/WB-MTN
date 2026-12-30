@@ -49,11 +49,11 @@ function createTodoist(token) {
         listCollaborators: (projectId) => listAll(`/projects/${encodeURIComponent(projectId)}/collaborators`),
         listTasks: (projectId) => listAll(`/tasks?project_id=${encodeURIComponent(projectId)}`),
         // With parentId the task becomes a sub-task, in the parent's section.
-        createTask: ({ title, description, sectionId, parentId, dueDate, label, labels = [], responsibleUid }) =>
+        createTask: ({ title, description, projectId, sectionId, parentId, dueDate, label, labels = [], responsibleUid }) =>
             request('POST', '/tasks', {
                 content: title,
                 description,
-                ...(parentId ? { parent_id: parentId } : { section_id: sectionId }),
+                ...(parentId ? { parent_id: parentId } : sectionId ? { section_id: sectionId } : { project_id: projectId }),
                 due_date: dueDate,
                 // Todoist API v1 takes assignee_id; tasks it returns show it as responsible_uid.
                 ...(responsibleUid && { assignee_id: responsibleUid }),
