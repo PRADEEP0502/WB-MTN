@@ -25,7 +25,7 @@ const tasks = [
 test('team.json mistakes are found', () => {
     assert.throws(() => parseTeam({ VT: { tl: 'X' } }), /not in the list/);
     assert.throws(() => parseTeam({ VT: { tl: 'VT' } }), /own TL/);
-    assert.throws(() => parseTeam({ VT: { role: 'boss' } }), /MD or Admin/);
+    assert.throws(() => parseTeam({ VT: { role: 'boss' } }), /MD or GM or Admin/);
     assert.throws(() => parseTeam({ VT: { role: 'MD', tl: 'A' }, A: {} }), /cannot have a TL/);
 });
 
