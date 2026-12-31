@@ -193,7 +193,7 @@ PMT work has its own WhatsApp group. Put its ID in `.env` as `PMT_GROUP_IDS` (ru
   - In the app: a purple **PMT** pill with a wrench icon and a purple line on the task.
   - In Todoist: the label **PMT** (give the label a colour in Todoist once).
   - In the pending photo: a purple PMT mark before the work.
-  - The PMT group gets its own photo at 07:00 and 19:00 with only the PMT work, titled **PMT Report**.
+  - The PMT group gets its own photo at 07:00 and 19:00 with only the PMT work, titled **PMT Report**. The **R7 Report** (the main photo) has no PMT work. The app page "Pending photo" shows both.
 
 The Todoist PMT projects (`TODOIST_PMT_PROJECTS` in .env, comma between the IDs) have a header task for each machine (`* 6T`) with repeating checks under it. With them:
 

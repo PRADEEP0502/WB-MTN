@@ -372,8 +372,10 @@ async function main() {
         allowPhotoTo(photo.groupId);
         const pmt = new Set(photo.pmtGroups);
         const senders = [
+            // The R7 Report: the PMT work is not in it, it has its own PMT Report.
             createPendingPhoto({
                 client, db, groupId: photo.groupId, groupIds, pmtGroups: photo.pmtGroups,
+                only: pmt.size > 0 && !pmt.has(photo.groupId) ? (t) => !pmt.has(t.group_id) : null,
                 linkPhoto: (messageId, at, tasks) => tracker.linkPhoto(photo.groupId, messageId, at, tasks),
             }),
             // Each PMT group gets a photo of the PMT work only.

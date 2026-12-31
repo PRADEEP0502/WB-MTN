@@ -794,11 +794,18 @@ ${categories.length > 1 ? html`<div class="title"><h2>Department</h2></div>${lin
         const pending = readTasks().filter((t) => t.status === 'pending'
             && (photo ? (photo.groupIds || [photo.groupId]).includes(t.group_id) : peopleOf(user).includes(t.assignee)))
             .sort((a, b) => a.id - b.id); // the same order as the bot, so the numbers are the same
+        // The PMT work has its own PMT Report, so it is not in the R7 Report.
+        const pmtIds = new Set(photo?.pmtGroups || []);
+        const apart = pmtIds.size > 0 && !pmtIds.has(photo.groupId);
+        const r7 = apart ? pending.filter((t) => !pmtIds.has(t.group_id)) : pending;
+        const pmtList = apart ? pending.filter((t) => pmtIds.has(t.group_id)) : [];
         return view(html`<div class="head"><h1>Pending photo</h1></div>
 ${photo ? html`<section class="card photo-next"><span class="sign photo">${icon('history')}</span><div><span class="soft small">Next photo to the group</span><strong>${nextPhotoText(at)}</strong><span class="soft small">Every day at ${photo.times.join(' and ')}, not on Sunday</span></div></section>`
         : html`<div class="card none">The photo is off: PENDING_PHOTO_GROUP is empty in .env.</div>`}
-<div class="title"><h2>How it looks now</h2><span class="soft small">${pending.length} pending</span></div>
-<div class="photo-wrap">${new Html(photoCard(pending, at))}</div>
+<div class="title"><h2>R7 Report now</h2><span class="soft small">${r7.length} pending</span></div>
+<div class="photo-wrap">${new Html(photoCard(r7, at))}</div>
+${apart ? html`<div class="title"><h2>PMT Report now</h2><span class="soft small">${pmtList.length} pending</span></div>
+<div class="photo-wrap">${new Html(photoCard(pmtList, at, 'PMT Report'))}</div>` : ''}
 <p class="soft small foot">This page only shows the photo. The bot sends it at the time above.</p>`, user, { active: 'photo', title: 'Pending photo', refresh: 60, back: MORE });
     }
 
