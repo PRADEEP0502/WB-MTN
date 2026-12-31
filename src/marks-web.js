@@ -124,7 +124,10 @@ const time = (ms) => {
     if (h === 0) return `${m} min`;
     return `${h} hr${h === 1 ? '' : 's'}${m ? ` ${m} min` : ''}`;
 };
-const weekName = (week) => `${toShortDate(week)} to ${toShortDate(addDays(week, 6))}`;
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+// "Mon 28.12.26": the day name before the date.
+const dayDate = (iso) => `${DAY_NAMES[new Date(`${iso}T00:00:00Z`).getUTCDay()]} ${toShortDate(iso)}`;
+const weekName = (week) => `${dayDate(week)} to ${dayDate(addDays(week, 6))}`;
 
 const WORK_DAYS = 14; // the work list on the history page
 
@@ -756,7 +759,7 @@ ${opened.length ? html`<p class="soft small foot">Most pending work first. Press
 
         return view(html`<div class="head"><h1>Reports</h1></div>
 <nav class="chips" aria-label="Time">${Object.entries(insights.REPORT_PERIODS).map(([key, p]) => html`<a href="${go(key)}" ${current(key === period)}>${p.name}</a>`)}</nav>
-<nav class="pager" aria-label="Choose the ${period}"><a href="${go(period, d.previousAt)}" aria-label="Last ${period}">${icon('back')}</a><div><b>${d.name}</b><span class="soft small">${period === 'day' ? toShortDate(d.since) : `${toShortDate(d.since)} to ${toShortDate(d.today)}`}</span></div>${d.nextAt ? html`<a href="${go(period, d.nextAt)}" aria-label="Next ${period}">${icon('go')}</a>` : html`<span></span>`}</nav>
+<nav class="pager" aria-label="Choose the ${period}"><a href="${go(period, d.previousAt)}" aria-label="Last ${period}">${icon('back')}</a><div><b>${d.name}</b><span class="soft small">${period === 'day' ? dayDate(d.since) : `${dayDate(d.since)} to ${dayDate(d.today)}`}</span></div>${d.nextAt ? html`<a href="${go(period, d.nextAt)}" aria-label="Next ${period}">${icon('go')}</a>` : html`<span></span>`}</nav>
 <section class="card sum"><div class="sum-top">${ring(d.onTimePct ?? 0, 'On time')}<div><span class="soft">Completed</span><b class="huge">${d.done}</b><span class="soft small">${compare}</span></div></div>
 <ul class="facts"><li><b>${d.given}</b>Given</li><li><b>${d.done - d.onTime}</b>Completed late</li><li><b>${d.avgMs === null ? '-' : time(d.avgMs)}</b>Average time</li></ul></section>
 ${period === 'day' ? '' : html`<div class="charts">
