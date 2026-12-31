@@ -99,7 +99,7 @@ function weekWork(tasks, person, week, now) {
     const end = weekEnd < now ? weekEnd : now;
 
     const list = tasks
-        .filter((t) => t.assignee === person && t.status !== 'cancelled')
+        .filter((t) => (t.assignee === person || (t.with || []).includes(person)) && t.status !== 'cancelled')
         .filter((t) => new Date(t.assigned_at) < end)
         .filter((t) => !t.completed_at || new Date(t.completed_at) >= start)
         .map((t) => {
@@ -118,7 +118,7 @@ function weekWork(tasks, person, week, now) {
     // Rework: the same problem came back this week after this person did the work.
     const byId = new Map(tasks.map((t) => [Number(t.id), t]));
     const rework = tasks
-        .filter((t) => t.rework_from && t.status !== 'cancelled' && byId.get(Number(t.rework_from))?.assignee === person)
+        .filter((t) => t.rework_from && t.status !== 'cancelled' && [byId.get(Number(t.rework_from))?.assignee, ...(byId.get(Number(t.rework_from))?.with || [])].includes(person))
         .filter((t) => new Date(t.assigned_at) >= start && new Date(t.assigned_at) < end)
         .map((t) => ({ id: t.id, no: taskNo(t), of: taskNo(byId.get(Number(t.rework_from))), text: t.task_text, date: toIsoDate(new Date(t.assigned_at)) }));
     return {

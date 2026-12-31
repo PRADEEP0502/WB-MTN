@@ -146,6 +146,19 @@ test('PMT group: its tasks are R5001, R5002, ...; the other groups go on 01, 02'
     assert.equal(rows[1].status, 'completed', '5002c completes R5002');
 });
 
+test('two people send S for one task: both are saved', async () => {
+    const { db, tracker, msg } = setup();
+    await tracker.handle(msg('a', '@VT fix the pump'));
+    await tracker.handle({ ...msg('b', '01s', 1), sender: 'Ravi' });
+    await tracker.handle({ ...msg('c', '01s', 1), sender: 'Kumar' });
+    await tracker.handle({ ...msg('d', '01s', 1), sender: 'kumar' });
+    await tracker.handle({ ...msg('e', '01c', 2), sender: 'Ravi' });
+    const t = db.prepare('SELECT * FROM tasks').get();
+    assert.equal(t.started_by, 'Ravi');
+    assert.deepEqual(JSON.parse(t.helpers), ['Kumar']);
+    assert.equal(t.status, 'completed');
+});
+
 test('task is created once, then closed by a quoted done', async () => {
     const { calls, db, tracker, msg } = setup();
     const task = msg('m1', '@VT get key by 08.12.26');

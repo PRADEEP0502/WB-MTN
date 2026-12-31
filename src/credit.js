@@ -27,12 +27,17 @@ function teamMember(written, people) {
 }
 
 // Completed tasks with the credited person as assignee. given_to keeps the person
-// the task was assigned to. Open tasks stay with that person.
+// the task was assigned to. Open tasks stay with that person. When more people
+// sent S for the task, they did it together: `with` has the others, and they
+// get the same full credit in the marks.
 const creditTasks = (tasks, people) =>
     tasks.map((t) => {
-        if (t.status !== 'completed' || !t.completed_by) return { ...t, given_to: t.assignee };
+        if (t.status !== 'completed' || !t.completed_by) return { ...t, given_to: t.assignee, with: [] };
         const person = teamMember(t.completed_by, people) || teamMember(t.started_by, people) || OTHER_PERSON;
-        return { ...t, given_to: t.assignee, assignee: person };
+        let helpers = [];
+        try { helpers = JSON.parse(t.helpers || '[]'); } catch { /* old or broken value */ }
+        const others = [t.started_by, ...helpers].map((name) => teamMember(name, people)).filter((name) => name && name !== person);
+        return { ...t, given_to: t.assignee, assignee: person, with: [...new Set(others)] };
     });
 
 module.exports = { creditTasks, teamMember, OTHER_PERSON };

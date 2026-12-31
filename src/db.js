@@ -127,7 +127,7 @@ function openDb(file = DB_FILE) {
     db.exec(SCHEMA);
     // Databases made by the first version do not have these columns.
     const columns = db.all('PRAGMA table_info(tasks)').map((c) => c.name);
-    for (const name of ['assigned_by', 'completed_by', 'area', 'machine', 'started_at', 'started_by', 'started_noted', 'todoist_uid', 'early_c_by', 'priority', 'voice_wait', 'todoist_rename']) {
+    for (const name of ['assigned_by', 'completed_by', 'area', 'machine', 'started_at', 'started_by', 'started_noted', 'todoist_uid', 'early_c_by', 'priority', 'voice_wait', 'todoist_rename', 'helpers']) {
         if (!columns.includes(name)) db.exec(`ALTER TABLE tasks ADD COLUMN ${name} TEXT`);
     }
     // A rework (the same problem came back): rework_of is the first task (35 for

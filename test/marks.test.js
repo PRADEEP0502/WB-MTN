@@ -301,6 +301,13 @@ test('credit goes to the team member who finished the task', (t) => {
     assert.equal(who('Boss', 'Boss').assignee, 'Other person');
     assert.equal(who('adaikalaraj. A', null, 'pending').assignee, 'Meenakshi Sundaram');
     assert.equal(who('adaikalaraj. A', 'adaikalaraj. A').given_to, 'Meenakshi Sundaram');
+    // Two people sent S: both did the work, both get the full credit in the marks.
+    const together = creditTasks([{ ...row, due_date: '2026-12-14', started_by: 'adaikalaraj. A', helpers: '["pandia rajan","Boss"]', completed_by: 'adaikalaraj. A' }], people)[0];
+    assert.equal(together.assignee, 'Adaikala Raj');
+    assert.deepEqual(together.with, ['PandiyaRajan']);
+    assert.deepEqual(who('adaikalaraj. A', 'adaikalaraj. A').with, []);
+    for (const person of ['Adaikala Raj', 'PandiyaRajan']) assert.equal(weekWork([together], person, '2026-12-14', new Date(at(20, 9))).done, 1, person);
+    assert.equal(weekWork([together], 'Srinivasan', '2026-12-14', new Date(at(20, 9))).done, 0);
     assert.equal(taskMs(row), 2 * 3600000); // from the start, not from 9 am
     // Night shift and Sunday shift count in full; a long wait counts office hours only.
     const night = { assigned_at: at(14, 9), started_at: '2026-12-14T22:00:00', completed_at: '2026-12-15T01:00:00' };

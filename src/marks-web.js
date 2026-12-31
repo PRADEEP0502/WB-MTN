@@ -17,6 +17,9 @@ const { pmtCounts } = require('./pmt');
 const look = require('./app-look');
 const { creditTasks, teamMember, OTHER_PERSON } = require('./credit');
 
+// The others who sent S for a task: they work on it together.
+const helpersOf = (t) => { try { return JSON.parse(t.helpers || '[]'); } catch { return []; } };
+
 const MAX_TRIES = 5; // wrong PINs for one name
 const MAX_TRIES_ALL = 50; // wrong PINs for all names together
 const BLOCK_MS = 15 * 60000;
@@ -526,13 +529,13 @@ ${rows.length === 0 ? html`<div class="card none">No task matches.</div>` : html
 ${old ? html`<section class="card note-bad"><b>Rework of ${link(old)}</b><span>The same problem came back. Done before by ${old.assignee}${old.completed_at ? ` on ${when(old.completed_at)}` : ''}.</span></section>` : ''}
 ${cameBack.length ? html`<section class="card note-bad"><b>The problem came back</b><span>Rework${cameBack.map((x) => html` ${link(x)}`)}</span></section>` : ''}<dl class="info">
 ${row('Assigned to', done ? t.given_to : html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`)}
-${done ? row('Credit', html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`) : ''}
+${done ? row('Credit', html`${[t.assignee, ...(t.with || [])].map((p, i) => html`${i ? ', ' : ''}<a href="${tasksLink({ person: p, days: 'all' })}">${p}</a>`)}`) : ''}
 ${row('Machine', t.area ? html`<a href="${tasksLink({ area: insights.machineName(t.area), days: 'all' })}">${insights.machineName(t.area)}</a>` : '-')}
 ${row('Given by', t.assigned_by || '-')}
 ${row('Given on', when(t.assigned_at))}
 ${row('Target', toShortDate(t.due_date))}
 ${priorityOf(t) ? row('Priority', `P${priorityOf(t)}, finish first`) : ''}
-${t.started_at || done ? row('Started', t.started_at ? html`${when(t.started_at)} by ${t.started_by || '-'}` : 'Without S') : ''}
+${t.started_at || done ? row('Started', t.started_at ? html`${when(t.started_at)} by ${[t.started_by || '-', ...helpersOf(t)].join(', ')}` : 'Without S') : ''}
 ${!done && !t.started_at && t.early_c_by ? row('Not completed', html`<span class="bad">${t.early_c_by} sent C without S. First send ${taskNo(t)}s, then ${taskNo(t)}c.</span>`) : ''}
 ${done ? row('Completed on', when(t.completed_at)) : ''}
 ${done ? row('Completed by', t.completed_by || '-') : ''}

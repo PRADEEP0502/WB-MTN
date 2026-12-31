@@ -18,7 +18,9 @@ const average = (done) => (done.length ? done.reduce((s, t) => s + taskMs(t), 0)
 
 const doneOn = (t) => toIsoDate(new Date(t.completed_at));
 const givenOn = (t) => toIsoDate(new Date(t.assigned_at));
-const mine = (tasks, people) => tasks.filter((t) => t.status !== 'cancelled' && people.includes(t.assignee));
+// A task done together (more people sent S) is also in the list of the others.
+const worksOn = (t, person) => t.assignee === person || (t.with || []).includes(person);
+const mine = (tasks, people) => tasks.filter((t) => t.status !== 'cancelled' && people.some((p) => worksOn(t, p)));
 const isDone = (t) => t.status === 'completed' && Boolean(t.completed_at);
 
 // open / overdue / done, for one task.
@@ -84,7 +86,7 @@ function findTasks(tasks, people, filters, now) {
     const found = mine(tasks, people)
         .map((t) => ({ ...t, state: stateOf(t, today) }))
         .filter((t) => {
-            if (filters.person && t.assignee !== filters.person) return false;
+            if (filters.person && !worksOn(t, filters.person)) return false;
             if (filters.area && machineKey(machineName(t.area)) !== machineKey(filters.area)) return false;
             if (filters.status === 'open' && isDone(t)) return false;
             if (filters.status === 'overdue' && t.state !== 'overdue') return false;

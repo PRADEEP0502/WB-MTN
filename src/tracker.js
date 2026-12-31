@@ -85,6 +85,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
         setImported: db.prepare('UPDATE tasks SET todoist_task_id = ?, area = ? WHERE group_id = ? AND wa_msg_id = ?'),
         // Any group: the photo in one group shows the tasks of all groups.
         byId: db.prepare('SELECT * FROM tasks WHERE id = ?'),
+        setHelpers: db.prepare('UPDATE tasks SET helpers = ? WHERE id = ?'),
         start: db.prepare(`UPDATE tasks SET started_at = ?, started_by = ?
             WHERE id = ? AND status = 'pending' AND started_at IS NULL`),
         // C was sent without S before it: the app and the photo caption show it.
@@ -460,7 +461,15 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
             markDone({ tasks: [task], openVoice: null }, at.toISOString(), message.sender);
             log(`[ID] ${no} done by ${message.sender}: ${task.task_text}`);
         } else if (task.started_at) {
-            log(`[ID] ${no} was already started: ${task.task_text}`);
+            // Another person sends S too: they do the work together, both get the credit.
+            const helpers = JSON.parse(task.helpers || '[]');
+            const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+            if (same(message.sender, task.started_by) || helpers.some((h) => same(h, message.sender))) {
+                log(`[ID] ${no} was already started: ${task.task_text}`);
+            } else {
+                sql.setHelpers.run(JSON.stringify([...helpers, message.sender]), task.id);
+                log(`[ID] ${no}: ${message.sender} works on it too, with ${task.started_by}: ${task.task_text}`);
+            }
         } else {
             sql.start.run(at.toISOString(), message.sender, task.id);
             log(`[ID] ${no} started by ${message.sender}: ${task.task_text}`);
