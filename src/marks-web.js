@@ -698,7 +698,8 @@ ${machines.map((m) => html`<details class="list person pmt-machine"><summary cla
 <p class="soft small foot">From the Todoist PMT projects${list.at ? `, read at ${when(list.at)}` : ''}. A check that is ticked in Todoist moves to its next date. Overdue: its date has passed and it was not ticked.</p>`, user, { active: 'pmt', title: 'PMT', back: MORE });
     }
 
-    function machinesPage(user) {
+    // Only the departments first; one opens when it is pressed, or all with All.
+    function machinesPage(user, asked) {
         const groups = insights.machineGroups(readTasks(), peopleOf(user), now(), readAreas());
         const id = (category) => category.toLowerCase().replace(/[^a-z0-9]+/g, '-');
         const link = (r) => tasksLink({ area: r.name, days: 'all' });
@@ -708,12 +709,16 @@ ${machines.map((m) => html`<details class="list person pmt-machine"><summary cla
 <span class="mname">${r.name}</span>${r.overdue ? html`<span class="pill overdue">${r.overdue} overdue</span>` : ''}<b class="count" aria-label="${r.open} pending">${r.open}</b></a></li>`;
         // Only machines with pending work are shown.
         const shown = groups.filter((g) => g.open);
+        const pick = asked === 'all' || shown.some((g) => id(g.category) === asked) ? asked : '';
+        const opened = pick === 'all' ? shown : shown.filter((g) => id(g.category) === pick);
+        const total = shown.reduce((sum, g) => sum + g.open, 0);
         return view(html`<div class="head"><h1>Machines</h1></div>
-${shown.length ? html`<nav class="chips" aria-label="Department">${shown.map((g) => html`<a href="#${id(g.category)}">${g.category} <b>${g.open}</b></a>`)}</nav>
+${shown.length ? html`<nav class="chips" aria-label="Department"><a href="/machines?dept=all" ${current(pick === 'all')}>All <b>${total}</b></a>${shown.map((g) => html`<a href="/machines?dept=${id(g.category)}" ${current(pick === id(g.category))}>${g.category} <b>${g.open}</b></a>`)}</nav>
 <p class="soft small mkey"><span><span class="dot late"></span> Overdue</span><span><span class="dot busy"></span> Pending work</span><span>Number: pending tasks</span></p>` : html`<section class="card"><p class="soft">No pending work on any machine.</p></section>`}
-${shown.map((g) => html`<section id="${id(g.category)}"><div class="title"><h2>${g.category}</h2><span class="soft small">${about(g)}</span></div>
+${shown.length && !pick ? html`<p class="soft">Press a department to see its machines, or All.</p>` : ''}
+${opened.map((g) => html`<section id="${id(g.category)}"><div class="title"><h2>${g.category}</h2><span class="soft small">${about(g)}</span></div>
 <ul class="list mlist">${g.rows.filter((r) => r.open).map(line)}</ul></section>`)}
-<p class="soft small foot">Most pending work first. Press a machine to see its tasks.</p>`, user, { active: 'machines', title: 'Machines' });
+${opened.length ? html`<p class="soft small foot">Most pending work first. Press a machine to see its tasks.</p>` : ''}`, user, { active: 'machines', title: 'Machines' });
     }
 
     function reportsPage(user, askedPeriod, at) {
@@ -979,7 +984,7 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
             if (url.pathname === '/more') return send(200, morePage(user));
             if (url.pathname === '/marks') return send(200, marksPage(user, url.searchParams.get('week'), { show: url.searchParams.get('saved'), saved: url.searchParams.has('saved') }));
             if (url.pathname === '/tasks') return send(200, tasksPage(user, url.searchParams));
-            if (url.pathname === '/machines') return send(200, machinesPage(user));
+            if (url.pathname === '/machines') return send(200, machinesPage(user, url.searchParams.get('dept')));
             if (url.pathname === '/pmt') return send(200, pmtPage(user, url.searchParams.get('project')));
             if (url.pathname === '/push/latest') {
                 res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });

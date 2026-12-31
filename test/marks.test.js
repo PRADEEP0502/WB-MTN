@@ -185,7 +185,11 @@ test('the web page', async (t) => {
     assert.match(one, /pill overdue/);
     assert.equal((await other.get('/task?id=4'))[0], 404);
     assert.equal((await boss.get('/task?id=6'))[0], 404); // cancelled
-    const [, machines] = await boss.get('/machines');
+    // First only the departments; All opens every machine.
+    const [, closed] = await boss.get('/machines');
+    assert.match(closed, /Press a department/);
+    assert.doesNotMatch(closed, /class="mname"/);
+    const [, machines] = await boss.get('/machines?dept=all');
     assert.match(machines, /6T machine/);
     assert.match(machines, /No machine/);
     const [, charts] = await boss.get('/charts');
