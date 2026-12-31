@@ -308,6 +308,14 @@ test('credit goes to the team member who finished the task', (t) => {
     assert.deepEqual(who('adaikalaraj. A', 'adaikalaraj. A').with, []);
     for (const person of ['Adaikala Raj', 'PandiyaRajan']) assert.equal(weekWork([together], person, '2026-12-14', new Date(at(20, 9))).done, 1, person);
     assert.equal(weekWork([together], 'Srinivasan', '2026-12-14', new Date(at(20, 9))).done, 0);
+    // The problem came back: the first work gives no credit, only the rework part counts it.
+    const first = { ...row, id: 1, due_date: '2026-12-14', started_by: 'Srinivasan', completed_by: 'Srinivasan' };
+    const again = { ...row, id: 2, due_date: '2026-12-16', rework_from: 1, started_by: 'Gobinath', completed_by: 'Gobinath', assigned_at: at(15, 9), completed_at: at(15, 10) };
+    const chain = creditTasks([first, again], people);
+    assert.deepEqual(chain.map((x) => x.cameBack), [true, false]);
+    const sri = weekWork(chain, 'Srinivasan', '2026-12-14', new Date(at(20, 9)));
+    assert.deepEqual([sri.done, sri.rework.length], [0, 1]);
+    assert.equal(weekWork(chain, 'Gobinath', '2026-12-14', new Date(at(20, 9))).done, 1);
     assert.equal(taskMs(row), 2 * 3600000); // from the start, not from 9 am
     // Night shift and Sunday shift count in full; a long wait counts office hours only.
     const night = { assigned_at: at(14, 9), started_at: '2026-12-14T22:00:00', completed_at: '2026-12-15T01:00:00' };

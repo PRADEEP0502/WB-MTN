@@ -100,6 +100,8 @@ function weekWork(tasks, person, week, now) {
 
     const list = tasks
         .filter((t) => (t.assignee === person || (t.with || []).includes(person)) && t.status !== 'cancelled')
+        // Work that did not hold (the problem came back) gives no credit; the rework part counts it.
+        .filter((t) => !t.cameBack)
         .filter((t) => new Date(t.assigned_at) < end)
         .filter((t) => !t.completed_at || new Date(t.completed_at) >= start)
         .map((t) => {

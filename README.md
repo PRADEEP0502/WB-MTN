@@ -172,6 +172,7 @@ When a completed job did not hold, the new task gets the old ID with a number: `
 - Start and finish it like any task: `35-1s`, then `35-1c`.
 - A task that is still pending has no rework. If the same machine and the same problem is said again while the old task is still pending, **no new task is made** (not in the app, not in Todoist). The terminal shows "[Same task] Not made again". Only when the old task is not there, a new task is made.
 - Todoist shows "Rework of 35, done by ...". In the app, the task page shows **Rework of** and **Came back**, and the marks page shows the **Rework** count for the person who did the old work, in the week the problem came back. The TL sees it when giving the mark.
+- **Credit:** work that did not hold gives **no credit** to the person who did it (they also lose 5 marks in the Rework part). The credit goes to the people who fixed it in the end. The task page shows one line: who did it before (red) and who fixed it (green). On the old task, Credit shows the final fixers, for example "PandiyaRajan, Adaikala Raj (fixed in 93-2)".
 
 ## PMT work
 
