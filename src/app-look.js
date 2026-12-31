@@ -139,6 +139,7 @@ main { padding: 30px 32px 48px; max-width: 1120px; }
 .note-bad b { color: var(--warn); } .note-bad span { color: var(--soft); font-size: .9rem; }
 .rework-line b.before { color: var(--red-text); }
 .rework-line b.now { color: var(--text, #fff); }
+.rework-line b.done, .credit-names a { color: var(--good); }
 .none { text-align: center; color: var(--soft); padding: 26px 18px; } .none svg { display: block; width: 34px; height: 34px; margin: 0 auto 8px; color: var(--good); }
 
 /* Lists with one line for each thing, as in the phone's own settings. */
