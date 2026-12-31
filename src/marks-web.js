@@ -522,7 +522,6 @@ ${rows.length === 0 ? html`<div class="card none">No task matches.</div>` : html
         const row = (name, value) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`;
         const all = readTasks().filter((x) => x.status !== 'cancelled');
         const old = t.rework_from && all.find((x) => Number(x.id) === Number(t.rework_from));
-        const cameBack = all.filter((x) => Number(x.rework_from) === Number(t.id));
         const link = (x) => html`<a href="/task?id=${x.id}">${taskNo(x)}</a>`;
         // Who did the work: the credited people, or the WhatsApp name of somebody outside the team.
         const doers = (x) => (x.assignee === OTHER_PERSON ? [x.completed_by || OTHER_PERSON] : [x.assignee, ...(x.with || [])]).join(', ');
@@ -535,10 +534,21 @@ ${rows.length === 0 ? html`<div class="card none">No task matches.</div>` : html
             if (last.status !== 'completed') return html`<span class="bad">Nobody yet: the problem came back, ${link(last)} is still open</span>`;
             return html`<span class="credit-names">${doers(last).split(', ').map((p, i) => html`${i ? ', ' : ''}<a href="${tasksLink({ person: p, days: 'all' })}">${p}</a>`)}</span> <span class="soft">(fixed in ${link(last)})</span>`;
         };
+        // The whole story of the problem: 93 -> 93-1 -> 93-2, one line for each time it came back.
+        const byNo = new Map(all.map((x) => [Number(x.id), x]));
+        let root = t;
+        for (let i = 0; i < 50 && root.rework_from && byNo.get(Number(root.rework_from)); i++) root = byNo.get(Number(root.rework_from));
+        const steps = [];
+        const seen = new Set();
+        const walk = (x) => {
+            if (seen.has(x.id)) return;
+            seen.add(x.id);
+            for (const next of all.filter((y) => Number(y.rework_from) === Number(x.id))) { steps.push([x, next]); walk(next); }
+        };
+        walk(root);
         return view(html`<div class="head"><h1>Task ${taskNo(t)}</h1></div>
 <section class="card${t.pmt ? ' pmt' : ''}">${pmtPill(t)} ${prio(t)} ${pill(state)}<p class="task-text">${t.task_text}</p></section>
-${old ? html`<section class="card note-bad"><b>Rework of ${link(old)}</b>${reworkLine(old, t)}</section>` : ''}
-${cameBack.length ? html`<section class="card note-bad"><b>The problem came back</b>${cameBack.map((x) => reworkLine(t, x))}</section>` : ''}<dl class="info">
+${steps.length ? html`<section class="card note-bad"><b>${old ? html`Rework of ${link(old)}` : 'The problem came back'}</b>${steps.map(([before, after]) => reworkLine(before, after))}</section>` : ''}<dl class="info">
 ${row('Assigned to', done ? t.given_to : html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`)}
 ${done && t.cameBack ? row('Credit', creditOfFix(t)) : ''}
 ${done && !t.cameBack && t.assignee === OTHER_PERSON ? row('Credit', html`<span class="bad">${t.completed_by || '-'} (not in the team)</span>`) : ''}
