@@ -168,7 +168,7 @@ When a completed job did not hold, the new task gets the old ID with a number: `
 
 - Write `35 rework` (or `35 again`, `rework 35`). Add `@name` for another person; without it, the same person gets it.
 - Or reply to the old task message with `rework`, `again` or `same problem`.
-- The bot also finds it by itself: a new task for the **same machine** and the **same problem** at any time after the old one was completed. It is strict: most words of the problem must be in both, at least 2 ("6T pump leak" and "6T pump leaking again"). One common word is not enough. Each time it comes back the number goes up: 35-1, 35-2, 35-3.
+- The bot also finds it by itself: a new task for the **same machine** and the **same problem** at any time after the old one was completed. It is strict: **more than half** of the words of the problem must be in both, at least 2 ("6T pump leak" and "6T pump leaking again"). One common word is not enough, and only the place is not enough: "padder air hose cut" is not a rework of "padder dancing cylinder air regulator problem". Each time it comes back the number goes up: 35-1, 35-2, 35-3.
 - Start and finish it like any task: `35-1s`, then `35-1c`.
 - A task that is still pending has no rework. If the same machine and the same problem is said again while the old task is still pending, **no new task is made** (not in the app, not in Todoist). The terminal shows "[Same task] Not made again". Only when the old task is not there, a new task is made.
 - Todoist shows "Rework of 35, done by ...". In the app, the task page shows **Rework of** and **Came back**, and the marks page shows the **Rework** count for the person who did the old work, in the week the problem came back. The TL sees it when giving the mark.

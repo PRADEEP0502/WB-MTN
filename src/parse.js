@@ -241,11 +241,13 @@ const PLAIN_WORDS = new Set(['the', 'and', 'for', 'with', 'from', 'please', 'kin
 const problemWords = (text, skip) => (String(text).toLowerCase().match(/[\p{L}\p{M}]{3,}/gu) || [])
     .filter((w) => !PLAIN_WORDS.has(w) && !skip.includes(w));
 
-// True if two tasks of the same machine are about the same problem: most words of
-// the shorter one are in the other, at least 2 ("6T pump leak" and "6T pump leaking
+// True if two tasks of the same machine are about the same problem: more than half
+// of the words of the shorter one are in the other, at least 2 ("6T pump leak" and "6T pump leaking
 // again"), or the only word ("motor not working" and "right motor not working").
 // One shared word in two long texts is not enough: "chemical pipe leaking" and
-// "motor gearbox noise" on Stenter 1 are two problems. skip: the machine name.
+// "motor gearbox noise" on Stenter 1 are two problems. Half is not enough either:
+// "padder air hose cut" and "padder dancing cylinder air regulator" share only the
+// place (padder, air), not the fault. skip: the machine name.
 function sameProblem(a, b, skip = []) {
     const first = [...new Set(problemWords(a, skip))];
     const second = [...new Set(problemWords(b, skip))];
@@ -253,7 +255,7 @@ function sameProblem(a, b, skip = []) {
     const alike = (v, w) => v === w || (v.length >= 4 && w.length >= 4 && (v.startsWith(w) || w.startsWith(v)));
     const [short, long] = first.length <= second.length ? [first, second] : [second, first];
     const shared = short.filter((w) => long.some((v) => alike(v, w))).length;
-    return shared >= Math.min(2, short.length) && shared * 2 >= short.length;
+    return shared >= Math.min(2, short.length) && shared * 2 > short.length;
 }
 
 // "Stenter 1, padder leak" with the machine Stenter 1 is "padder leak", so the

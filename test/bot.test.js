@@ -1010,6 +1010,10 @@ test('rework: the same problem again becomes 35-1, also in the marks', async () 
     assert.equal(sameProblem('Source a new chemical pipe for Stenter 1 because the old one is leaking',
         'Dismantle the motor gearbox and check because the top feeding roller is not rotating', ['stenter']), false);
     assert.equal(sameProblem('motor not working', 'right motor not working', []), true);
+    // The same place, another fault: half of the words is not enough.
+    assert.equal(sameProblem('Padder air hose, air hose is cut, change it',
+        'Stenter 1, 1st & 2nd padder, dancing cylinder, air regulator problem, change new', ['stenter']), false);
+    assert.equal(sameProblem('padder air regulator leak', 'padder air regulator not holding pressure', []), true);
     const { buildTitle } = require('../src/parse');
     assert.equal(buildTitle(new Date(2026, 11, 28, 10), 'Stenter 1, padder leak', 'Stenter 1', 5), '05, 28.12.26, Stenter 1, Padder, padder leak, IDD:');
     assert.equal(buildTitle(new Date(2026, 11, 28, 10), 'Stenter 12 leak', 'Stenter 1', 5), '05, 28.12.26, Stenter 1, General, Stenter 12 leak, IDD:');
