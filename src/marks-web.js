@@ -337,7 +337,7 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
         const last = done ? `Took ${time(taskMs(t))}` : t.started_at ? `${clock(t.started_at)} by ${initials(memberOf(t.started_by) || t.started_by || '-')}` : `Target ${toShortDate(t.due_date)}`;
         const noStart = !done && !t.started_at && t.early_c_by;
         return html`<a class="task${t.pmt ? ' pmt' : ''}" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span><span class="pills">${pmtPill(t)}${t.rework_of || t.cameBack ? html`<span class="pill rework">Rework</span>` : ''}${prio(t)}${!done && t.started_at ? html`<span class="pill started">Started</span>` : ''}${pill(state, label)}</span></span>
-<span class="t2">${t.task_text}</span><span class="t3"><span class="who">${avatar(t.assignee, 'mini')}${t.assignee}</span>${noStart ? html`<span class="bad">C without S</span>` : html`<span>${last}</span>`}</span></a>`;
+<span class="t2">${t.task_text}</span><span class="t3"><span class="who">${avatar(t.assignee, 'mini')}${[t.assignee, ...(t.with || [])].join(', ')}</span>${noStart ? html`<span class="bad">C without S</span>` : html`<span>${last}</span>`}</span></a>`;
     }
 
     function homePage(user) {
@@ -634,7 +634,8 @@ ${shown.map((g) => html`<section id="${id(g.category)}"><div class="title"><h2>$
             series: [{ key: 'onTime', name: 'On time', color: COLORS.done }, { key: 'late', name: 'Late', color: COLORS.late }],
         }));
         const change = d.done - d.doneBefore;
-        const compare = change === 0 ? `The same as last ${period}` : `${Math.abs(change)} ${change > 0 ? 'more' : 'fewer'} than last ${period}`;
+        const before = period === 'day' ? 'the day before' : `last ${period}`;
+        const compare = change === 0 ? `The same as ${before}` : `${Math.abs(change)} ${change > 0 ? 'more' : 'fewer'} than ${before}`;
         // One line with a bar for each: the longest bar is the most tasks.
         const lines = (list, picture, href) => {
             const max = Math.max(1, ...list.map((x) => x.done));
@@ -647,15 +648,17 @@ ${shown.map((g) => html`<section id="${id(g.category)}"><div class="title"><h2>$
 
         return view(html`<div class="head"><h1>Reports</h1></div>
 <nav class="chips" aria-label="Time">${Object.entries(insights.REPORT_PERIODS).map(([key, p]) => html`<a href="${go(key)}" ${current(key === period)}>${p.name}</a>`)}</nav>
-<nav class="pager" aria-label="Choose the ${period}"><a href="${go(period, d.previousAt)}" aria-label="Last ${period}">${icon('back')}</a><div><b>${d.name}</b><span class="soft small">${toShortDate(d.since)} to ${toShortDate(d.today)}</span></div>${d.nextAt ? html`<a href="${go(period, d.nextAt)}" aria-label="Next ${period}">${icon('go')}</a>` : html`<span></span>`}</nav>
+<nav class="pager" aria-label="Choose the ${period}"><a href="${go(period, d.previousAt)}" aria-label="Last ${period}">${icon('back')}</a><div><b>${d.name}</b><span class="soft small">${period === 'day' ? toShortDate(d.since) : `${toShortDate(d.since)} to ${toShortDate(d.today)}`}</span></div>${d.nextAt ? html`<a href="${go(period, d.nextAt)}" aria-label="Next ${period}">${icon('go')}</a>` : html`<span></span>`}</nav>
 <section class="card sum"><div class="sum-top">${ring(d.onTimePct ?? 0, 'On time')}<div><span class="soft">Completed</span><b class="huge">${d.done}</b><span class="soft small">${compare}</span></div></div>
 <ul class="facts"><li><b>${d.given}</b>Given</li><li><b>${d.done - d.onTime}</b>Completed late</li><li><b>${d.avgMs === null ? '-' : time(d.avgMs)}</b>Average time</li></ul></section>
-<div class="charts">
+${period === 'day' ? '' : html`<div class="charts">
 <section class="card"><h2>Given and completed</h2>${legend([[COLORS.given, 'Given'], [COLORS.done, 'Completed']])}${both}</section>
 <section class="card"><h2>On time and late</h2>${legend([[COLORS.done, 'On time'], [COLORS.late, 'Late']])}${times}</section></div>
 <details class="filters"><summary>Show the numbers</summary><table><tr><th>${yearly ? 'Month' : 'Day'}</th><th class="n">Given</th><th class="n">Completed</th><th class="n">On time</th><th class="n">Late</th></tr>
-${d.bars.filter((x) => !x.future).map((x) => html`<tr><td>${rowName(x)}</td><td class="n">${x.given}</td><td class="n">${x.done}</td><td class="n">${x.onTime}</td><td class="n">${x.late}</td></tr>`)}</table></details>
-${d.done === 0 ? html`<div class="card none" style="margin-top:14px">Nothing completed in this time.</div>` : html`<div class="title"><h2>Team</h2></div>${lines(d.persons, true, (person) => tasksLink({ ...shared, person }))}
+${d.bars.filter((x) => !x.future).map((x) => html`<tr><td>${rowName(x)}</td><td class="n">${x.given}</td><td class="n">${x.done}</td><td class="n">${x.onTime}</td><td class="n">${x.late}</td></tr>`)}</table></details>`}
+${period === 'day' ? html`<div class="title"><h2>Completed (${d.doneList.length})</h2></div>${d.doneList.length ? html`<div class="tasks">${d.doneList.map(taskCard)}</div>` : html`<div class="card none">Nothing completed on this day.</div>`}
+${d.openList.length ? html`<div class="title"><h2>Given, not done yet (${d.openList.length})</h2></div><div class="tasks">${d.openList.map(taskCard)}</div>` : ''}` : ''}
+${d.done === 0 ? (period === 'day' ? '' : html`<div class="card none" style="margin-top:14px">Nothing completed in this time.</div>`) : html`<div class="title"><h2>Team</h2></div>${lines(d.persons, true, (person) => tasksLink({ ...shared, person }))}
 ${categories.length > 1 ? html`<div class="title"><h2>Department</h2></div>${lines(categories, false, () => '/machines')}` : ''}
 <div class="title"><h2>Most work on</h2><a href="/machines">All machines</a></div>${lines(d.machines.slice(0, SHORT_LIST), false, (area) => tasksLink({ ...shared, area }))}`}
 <p class="soft small foot">Number and bar: tasks completed, green on time, orange late. A task counts for the team member who finished it. Time: from start (S) to finish (C); up to 12 hours in full (night and Sunday shift too), longer only office hours. Without S, a task that went over 8 pm or 8 am counts only office hours.</p>`, user, { active: 'reports', title: 'Reports' });

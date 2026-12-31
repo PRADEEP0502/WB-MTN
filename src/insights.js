@@ -105,6 +105,7 @@ function findTasks(tasks, people, filters, now) {
 // One report: a calendar week (a bar for each day), a month (a bar for each day)
 // or a year (a bar for each month). at: any date in it, 'YYYY-MM-DD'.
 const REPORT_PERIODS = {
+    day: { name: 'Yesterday' },
     week: { name: 'Week' },
     month: { name: 'Month' },
     year: { name: 'Year' },
@@ -125,6 +126,9 @@ function periodOf(period, day) {
             bars: MONTHS.map((label, i) => ({ from: iso(y, i, 1), to: iso(y, i + 1, 1), label })),
         };
     }
+    if (period === 'day') {
+        return { from: day, to: addDays(day, 1), name: toShortDate(day), bars: [{ from: day, to: addDays(day, 1), label: DAYS[date.getDay()] }] };
+    }
     if (period === 'month') {
         const days = new Date(y, m, 0).getDate();
         return {
@@ -143,7 +147,8 @@ function periodOf(period, day) {
 function reportData(tasks, people, now, askedPeriod, areas = [], at = null) {
     const period = REPORT_PERIODS[askedPeriod] ? askedPeriod : OLD_PERIODS[askedPeriod] || 'week';
     const today = toIsoDate(now);
-    const day = /^\d{4}-\d\d-\d\d$/.test(at || '') && at <= today ? at : today;
+    // One day opens on yesterday: the work of the last full day.
+    const day = /^\d{4}-\d\d-\d\d$/.test(at || '') && at <= today ? at : period === 'day' ? addDays(today, -1) : today;
     const shown = periodOf(period, day);
     const previous = periodOf(period, addDays(shown.from, -1));
     const list = mine(tasks, people);
@@ -174,7 +179,8 @@ function reportData(tasks, people, now, askedPeriod, areas = [], at = null) {
     const current = today >= since && today < until;
     return {
         period,
-        name: current ? `This ${period}` : shown.name,
+        name: period === 'day' ? (since === today ? 'Today' : since === addDays(today, -1) ? 'Yesterday' : `${DAYS[new Date(`${since}T00:00`).getDay()]} ${shown.name}`)
+            : current ? `This ${period}` : shown.name,
         title: shown.name,
         since,
         today: current ? today : addDays(until, -1),
@@ -198,6 +204,9 @@ function reportData(tasks, people, now, askedPeriod, areas = [], at = null) {
                 late: barDone.length - onTime(barDone),
             };
         }),
+        // For one day: every task completed, and the tasks given that are still open.
+        doneList: period === 'day' ? [...recent].sort((a, b) => b.completed_at.localeCompare(a.completed_at)) : [],
+        openList: period === 'day' ? list.filter((t) => inside(givenOn(t)) && !isDone(t)).sort((a, b) => b.assigned_at.localeCompare(a.assigned_at)) : [],
         persons: groupBy((t) => t.assignee),
         machines: groupBy((t) => machineName(t.area)),
         categories: groupBy((t) => (t.area && category.get(machineKey(t.area))) || OTHER),
