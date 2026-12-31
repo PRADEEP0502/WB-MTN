@@ -14,6 +14,7 @@ const { saveVoice, loadVoice, removeOldVoices } = require('./voice-files');
 const { createVoiceReader } = require('./voice');
 const { createPendingPhoto } = require('./pending-photo');
 const { allowPhotoTo } = require('./read-only');
+const { startBotApi } = require('./bot-api');
 
 const CATCH_UP_LIMIT = 300; // messages to look back through, per group
 
@@ -165,6 +166,13 @@ async function main() {
         queue = queue.then(job).then(exportTasks).catch((error) => console.error('[Error]', error.message));
         return queue;
     }
+
+    // The app completes a task after every SOP step was ticked (see bot-api.js).
+    startBotApi(async (id, by) => {
+        let result;
+        await enqueue(async () => { result = await tracker.completeFromApp(id, by); });
+        return result;
+    });
 
     // Messages sent while the bot was off are read from this time onwards.
     // For a group seen for the first time, old history is not imported.

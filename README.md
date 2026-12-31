@@ -174,6 +174,16 @@ When a completed job did not hold, the new task gets the old ID with a number: `
 - Todoist shows "Rework of 35, done by ...". In the app, the task page shows **Rework of** and **Came back**, and the marks page shows the **Rework** count for the person who did the old work, in the week the problem came back. The TL sees it when giving the mark.
 - **Credit:** work that did not hold gives **no credit** to the person who did it (they also lose 5 marks in the Rework part). The credit goes to the people who fixed it in the end. The task page shows one line: who did it before (red) and who fixed it (green). On the Tasks page, the **Rework** chip lists the reworks and the tasks whose problem came back; all of them have the **Rework** pill. On the old task, Credit shows the final fixers, for example "PandiyaRajan, Adaikala Raj (fixed in 93-2)".
 
+## SOP and completing in the app
+
+An SOP is the list of steps for one kind of work. When somebody sends `41s`, the app shows the SOP that fits task 41. They do each step, tick it, and press **Complete the task**. The app completes it only when **every step is ticked**. Then it is the same as `41c`: the task is completed, also in Todoist, and the credit goes to the person who pressed it.
+
+- **Write the SOPs:** More, then **SOPs** (for a TL, the MD, the GM and Admins). Give each SOP a name, **keywords** (comma between them) and the steps, one on each line. An SOP fits a task when one of its keywords is in the task text or its machine; the one with the most matching words wins. The SOP without keywords is for all other work. At the first start there are 6 sample SOPs (their names end with "(sample)"): change or delete them.
+- **Open it:** the notification, or the task page: **Open the SOP and complete**. The person can choose another SOP at the top. **Save the ticks** keeps the ticks for later. A task without `S` cannot be completed in the app.
+- **Notifications on the phone:** each person opens More and presses **Turn on notifications** once, on their own phone. On an iPhone, first put the app on the Home Screen (see "Put the app on my phone") and open it from there. Then, about 20 seconds after they send `S` (also a second person who sends `S` for the same task), the phone shows "41 started: open the SOP". Pressing it opens the SOP. Notifications need the https address (Tailscale Funnel).
+- The bot still sends nothing on WhatsApp. The app asks the bot to complete the task on the same computer (port 3101, only 127.0.0.1; change it with `BOT_API_PORT` in `.env`). If the bot is not running, the app says so and nothing changes.
+- The key for the notifications is made once in `data/vapid.json`. Keep the `data` folder: with a new key, everybody must press **Turn on notifications** again.
+
 ## PMT work
 
 PMT work has its own WhatsApp group. Put its ID in `.env` as `PMT_GROUP_IDS` (run `npm run groups` with the bot stopped to see the ID). Work posted there becomes a task exactly like in the other group: the same team, `s` and `c`, marks and time. Two things are different:

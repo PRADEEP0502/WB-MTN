@@ -209,6 +209,18 @@ button, .button { font: inherit; font-weight: 600; background: var(--main); colo
 .checks { margin: 0; padding: 4px 16px 12px; } .checks li { display: grid; gap: 2px; padding: 9px 0; border-top: 1px solid var(--line); font-size: .9rem; }
 .checks small { color: var(--soft); font-size: .76rem; } .checks li.overdue b { color: var(--warn); } .checks li.today b { color: var(--text); } .checks li.done b { color: var(--good); font-weight: 500; }
 .sign.pmt { color: #c4b5fd; background: rgba(139, 92, 246, .16); }
+.sign.sops { background: #0f7c8c; }
+.note-good { border-left: 4px solid var(--good); color: var(--good); }
+.sop-pick { display: flex; gap: 10px; align-items: end; margin: 14px 0; } .sop-pick label { flex: 1; } .sop-pick button { min-height: 48px; }
+.sop-work h2 { margin: 0; } .sop-checks { list-style: none; margin: 12px 0; padding: 0; counter-reset: step; }
+.sop-checks li { border-top: 1px solid var(--line); } .sop-checks label { display: flex; gap: 14px; align-items: flex-start; padding: 14px 2px; cursor: pointer; }
+.sop-checks input { width: 26px; height: 26px; min-height: 0; margin: 0; flex: none; accent-color: var(--good); }
+.sop-checks input:checked + span { color: var(--soft); text-decoration: line-through; }
+.sop-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } button.plain { background: var(--card2); color: var(--text); } button.plain.bad { color: var(--red-text); width: 100%; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.sop-steps li { padding: 6px 0; } .sop-steps li.ticked { color: var(--good); } .sop-steps li.ticked::after { content: " ✓"; }
+.notify { display: grid; gap: 10px; margin-bottom: 12px; } .notify p { margin: 0; }
+textarea { min-height: 180px; resize: vertical; line-height: 1.5; }
 .tl-parts { display: grid; gap: 10px; } .tl-parts label { display: grid; gap: 4px; } .tl-parts small { color: var(--soft); }
 form.mark { display: grid; gap: 14px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
 .search { position: relative; } .search svg { position: absolute; left: 14px; top: 14px; width: 20px; height: 20px; color: var(--soft); }
@@ -269,6 +281,7 @@ ${PHOTO_STYLE}
 `;
 
 const ICONS = {
+    sops: '<rect x="5" y="4.5" width="14" height="16.5" rx="2.5"/><path d="M9 4.5V3h6v1.5M9 10h6M9 14h6M9 18h3"/>',
     pmt: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3.5 17.5a1.8 1.8 0 0 0 2.5 2.5l5.8-5.8a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.3-.4-.4-2.3z"/>',
     home: '<path d="M3.5 11L12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M10 20v-5.5h4V20"/>',
     tasks: '<rect x="5" y="4.5" width="14" height="16.5" rx="2.5"/><path d="M9 4.5V3h6v1.5M8.5 13l2.5 2.5 4.5-5"/>',

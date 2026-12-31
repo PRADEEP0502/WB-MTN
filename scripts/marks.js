@@ -8,6 +8,11 @@ const fs = require('fs');
 const { DB_FILE, openDb, readAreas, readPmt } = require('../src/db');
 const { loadTeam, openMarks } = require('../src/marks');
 const { createMarksServer } = require('../src/marks-web');
+const { completeViaBot } = require('../src/bot-api');
+const { loadKeys } = require('../src/push');
+
+// A new start of a task: a notification to the phones of its people.
+const NOTIFY_MS = 20000;
 
 const PORT = Number(process.env.MARKS_PORT) || 3000;
 // 127.0.0.1 = only this computer. 0.0.0.0 = also phones on the office Wi-Fi.
@@ -61,7 +66,13 @@ const readMessages = cached((db) => {
 try {
     const team = loadTeam();
     const photo = process.env.WA_GROUP_IDS ? loadPendingPhoto(loadGroupIds()) : null;
-    const server = createMarksServer({ team, marks: openMarks(team), readTasks, readAreas: readAreaList, readPmt: readPmtList, readMessages, photo });
+    const server = createMarksServer({ team, marks: openMarks(team), readTasks, readAreas: readAreaList, readPmt: readPmtList, readMessages, photo, completeTask: completeViaBot, pushKeys: loadKeys() });
+    let notifying = false;
+    setInterval(() => {
+        if (notifying) return;
+        notifying = true;
+        server.notifyStarts().catch((error) => console.error('[Notify]', error.message)).finally(() => { notifying = false; });
+    }, NOTIFY_MS);
     server.on('error', (error) => {
         const inUse = error.code === 'EADDRINUSE';
         console.error('Error:', inUse ? `Port ${PORT} is in use. Is the page already open?` : error.message);

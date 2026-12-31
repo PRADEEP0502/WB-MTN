@@ -977,7 +977,20 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
         }
     }
 
-    return { handle, sync, retryVoice, checkTodoist, importTodoist, logOverdue, linkPhoto };
+    // Completed in the app, after every SOP step was ticked. Like C on WhatsApp.
+    async function completeFromApp(id, by, at = new Date()) {
+        const task = sql.byId.get(Number(id));
+        if (!task) return { error: 'Task not found.' };
+        const no = taskNo(task);
+        if (task.status !== 'pending') return { error: `${no} is already ${task.status}.` };
+        if (!task.started_at) return { error: `First send ${no}s in the WhatsApp group.` };
+        markDone({ tasks: [task], openVoice: null }, at.toISOString(), by);
+        log(`[App] ${no} done by ${by} in the app (SOP ticked): ${task.task_text}`);
+        await sync();
+        return { ok: true, no };
+    }
+
+    return { handle, sync, retryVoice, checkTodoist, importTodoist, logOverdue, linkPhoto, completeFromApp };
 }
 
 module.exports = { createTracker };

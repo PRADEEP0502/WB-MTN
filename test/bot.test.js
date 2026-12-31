@@ -159,6 +159,32 @@ test('two people send S for one task: both are saved', async () => {
     assert.equal(t.status, 'completed');
 });
 
+test('the app completes a started task (SOP ticked), through the bot API', async (t) => {
+    const { db, tracker, msg, calls } = setup();
+    await tracker.handle(msg('a', '@VT fix the pump'));
+    await tracker.handle(msg('b', '@VT clean the filter'));
+    assert.deepEqual(await tracker.completeFromApp(1, 'VT'), { error: 'First send 01s in the WhatsApp group.' });
+    await tracker.handle(msg('c', '01s', 1));
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { startBotApi, completeViaBot } = require('../src/bot-api');
+    const file = path.join(os.tmpdir(), `wb-api-${process.pid}.json`);
+    const api = startBotApi((id, by) => tracker.completeFromApp(id, by), { file, port: 0, log: () => {} });
+    t.after(() => { api.close(); fs.rmSync(file, { force: true }); });
+    for (let i = 0; i < 50 && !fs.existsSync(file); i++) await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(await completeViaBot(1, 'VT', file), { ok: true, no: '01' });
+    assert.deepEqual(await completeViaBot(1, 'VT', file), { error: '01 is already completed.' });
+    const row = db.prepare('SELECT status, completed_by FROM tasks WHERE id = 1').get();
+    assert.deepEqual({ ...row }, { status: 'completed', completed_by: 'VT' });
+    assert.ok(calls.some(([n]) => n === 'close'), 'closed in Todoist');
+    // A wrong secret is refused.
+    const { port } = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const bad = await fetch(`http://127.0.0.1:${port}/complete`, { method: 'POST', headers: { 'x-wb-token': 'x' }, body: '{"id":2,"by":"VT"}' });
+    assert.equal(bad.status, 403);
+    assert.deepEqual(await completeViaBot(2, 'VT', file + '.none'), { error: 'The bot is not running. Try again in a minute.' });
+});
+
 test('task is created once, then closed by a quoted done', async () => {
     const { calls, db, tracker, msg } = setup();
     const task = msg('m1', '@VT get key by 08.12.26');

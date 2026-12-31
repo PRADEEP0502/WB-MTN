@@ -10,6 +10,7 @@ const path = require('path');
 const { Database } = require('node-sqlite3-wasm');
 const { toIsoDate, taskMs, taskNo } = require('./parse');
 const { removeStaleLock } = require('./db');
+const { SAMPLE_SOPS, stepsFrom } = require('./sop');
 
 const ROOT = path.join(__dirname, '..');
 const MARKS_FILE = path.join(ROOT, 'data', 'marks.db');
@@ -48,6 +49,38 @@ CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     name       TEXT NOT NULL,
     until      INTEGER NOT NULL
+);
+-- SOPs: the steps for a kind of work (see sop.js). steps is a JSON list.
+CREATE TABLE IF NOT EXISTS sops (
+    id         INTEGER PRIMARY KEY,
+    title      TEXT NOT NULL,
+    keywords   TEXT NOT NULL,
+    steps      TEXT NOT NULL,
+    updated_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+-- The SOP steps ticked for a task in the app.
+CREATE TABLE IF NOT EXISTS sop_ticks (
+    task_id INTEGER NOT NULL,
+    sop_id  INTEGER NOT NULL,
+    step    INTEGER NOT NULL,
+    by      TEXT NOT NULL,
+    at      TEXT NOT NULL,
+    PRIMARY KEY (task_id, step)
+);
+-- Phones that get a notification when their person starts a task.
+CREATE TABLE IF NOT EXISTS push_subs (
+    endpoint TEXT PRIMARY KEY,
+    name     TEXT NOT NULL,
+    json     TEXT NOT NULL,
+    at       TEXT NOT NULL
+);
+-- Who got the notification of a task already.
+CREATE TABLE IF NOT EXISTS push_sent (
+    task_id INTEGER NOT NULL,
+    name    TEXT NOT NULL,
+    at      TEXT NOT NULL,
+    PRIMARY KEY (task_id, name)
 );`;
 
 // team.json: { "VT": { "tl": "RAVI" }, "RAVI": {}, "MD": { "role": "MD" } }
@@ -189,6 +222,14 @@ function openMarks(team, file = MARKS_FILE) {
     const db = new Database(file);
     db.exec('PRAGMA busy_timeout = 3000');
     db.exec(SCHEMA);
+    // The first start: sample SOPs, to be changed in the app.
+    if (db.all('SELECT COUNT(*) AS n FROM sops')[0].n === 0) {
+        for (const s of SAMPLE_SOPS) {
+            db.run('INSERT INTO sops (title, keywords, steps, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)',
+                [s.title, s.keywords, JSON.stringify(s.steps), 'sample', new Date().toISOString()]);
+        }
+    }
+    const sopRow = (row) => row && { ...row, steps: JSON.parse(row.steps) };
 
     // The newest mark of each kind, for each week. { week: { TM: row, TL: row } }
     function marksOf(person) {
@@ -291,6 +332,45 @@ function openMarks(team, file = MARKS_FILE) {
                 [week, person, kind, value, remark.trim().slice(0, 500), by, now.toISOString()],
             );
         },
+
+        sops: () => db.all('SELECT * FROM sops ORDER BY title').map(sopRow),
+        sop: (id) => sopRow(db.all('SELECT * FROM sops WHERE id = ?', [Number(id)])[0]),
+        // Saves a new SOP (no id) or changes one. Gives its id.
+        saveSop({ id, title, keywords, steps }, by, now = new Date()) {
+            const list = Array.isArray(steps) ? steps.map((s) => String(s).trim()).filter(Boolean) : stepsFrom(steps);
+            const name = String(title || '').trim().slice(0, 100);
+            if (!name) throw new Error('Write a name for the SOP.');
+            if (list.length === 0) throw new Error('Write at least one step, one on each line.');
+            const values = [name, String(keywords || '').trim().slice(0, 300), JSON.stringify(list.map((s) => s.slice(0, 300))), by, now.toISOString()];
+            if (id) {
+                db.run('UPDATE sops SET title = ?, keywords = ?, steps = ?, updated_by = ?, updated_at = ? WHERE id = ?', [...values, Number(id)]);
+                return Number(id);
+            }
+            db.run('INSERT INTO sops (title, keywords, steps, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)', values);
+            return db.all('SELECT MAX(id) AS id FROM sops')[0].id;
+        },
+        deleteSop: (id) => db.run('DELETE FROM sops WHERE id = ?', [Number(id)]),
+
+        // The ticked steps of a task: { sopId, steps: Set of step numbers, by, at }.
+        ticksOf(taskId) {
+            const rows = db.all('SELECT * FROM sop_ticks WHERE task_id = ? ORDER BY step', [Number(taskId)]);
+            return { sopId: rows[0]?.sop_id ?? null, steps: new Set(rows.map((r) => r.step)), rows };
+        },
+        // The ticks of a task as they are now in the form (other ticks are removed).
+        saveTicks(taskId, sopId, steps, by, now = new Date()) {
+            db.run('DELETE FROM sop_ticks WHERE task_id = ?', [Number(taskId)]);
+            for (const step of steps) db.run('INSERT INTO sop_ticks (task_id, sop_id, step, by, at) VALUES (?, ?, ?, ?, ?)', [Number(taskId), Number(sopId), step, by, now.toISOString()]);
+        },
+
+        addPush(name, sub, now = new Date()) {
+            if (!sub || typeof sub.endpoint !== 'string' || !/^https:\/\//.test(sub.endpoint)) throw new Error('Not a push address.');
+            db.run('INSERT OR REPLACE INTO push_subs (endpoint, name, json, at) VALUES (?, ?, ?, ?)', [sub.endpoint, name, JSON.stringify(sub), now.toISOString()]);
+        },
+        pushesOf: (name) => db.all('SELECT * FROM push_subs WHERE name = ?', [name]).map((r) => JSON.parse(r.json)),
+        hasPush: (name) => db.all('SELECT endpoint FROM push_subs WHERE name = ?', [name]).length > 0,
+        removePush: (endpoint) => db.run('DELETE FROM push_subs WHERE endpoint = ?', [endpoint]),
+        wasPushed: (taskId, name) => db.all('SELECT task_id FROM push_sent WHERE task_id = ? AND name = ?', [Number(taskId), name]).length > 0,
+        notePushed: (taskId, name, now = new Date()) => db.run('INSERT OR IGNORE INTO push_sent (task_id, name, at) VALUES (?, ?, ?)', [Number(taskId), name, now.toISOString()]),
 
         close: () => db.close(),
     };

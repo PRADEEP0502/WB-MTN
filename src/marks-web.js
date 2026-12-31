@@ -16,6 +16,10 @@ const { photoCard } = require('./pending-photo');
 const { pmtCounts } = require('./pmt');
 const look = require('./app-look');
 const { creditTasks, teamMember, OTHER_PERSON } = require('./credit');
+const { findSop } = require('./sop');
+const { sendPush: realSendPush } = require('./push');
+const { SERVICE_WORKER, PUSH_SCRIPT } = require('./app-scripts');
+const PUSH_FILE = `/app/push-${crypto.createHash('sha256').update(PUSH_SCRIPT).digest('hex').slice(0, 10)}.js`;
 
 // The others who sent S for a task: they work on it together.
 const helpersOf = (t) => { try { return JSON.parse(t.helpers || '[]'); } catch { return []; } };
@@ -66,6 +70,7 @@ const extraLinks = (user, opts) => [
     ['marks', '/marks', 'Marks'],
     ...(opts.tl || opts.role ? [['pending', '/pending', 'Pending tasks']] : []),
     ...(opts.tl || opts.role ? [['whatsapp', '/whatsapp', 'WhatsApp']] : []),
+    ...(opts.tl || opts.role ? [['sops', '/sops', 'SOPs']] : []),
     ...(user && !opts.role ? [['history', `/history?person=${encodeURIComponent(user)}`, 'My history']] : []),
 ];
 
@@ -238,8 +243,13 @@ const scoreForm = (person, week, row) => html`<form class="mark" method="post" a
 // for the person who finished it, see credit.js), readAreas() the machines with
 // their Todoist section.
 // photo: { groupId, groupIds, times } of the pending work photo, or null.
-function createMarksServer({ team, marks, readTasks: readRows, readAreas = () => [], readPmt = () => null, readMessages = () => ({ messages: [], voices: [] }), photo = null, now = () => new Date() }) {
-    const files = { ...look.publicFiles(), [STYLE_FILE]: { type: 'text/css; charset=utf-8', body: look.STYLE, keep: true } };
+function createMarksServer({ team, marks, readTasks: readRows, readAreas = () => [], readPmt = () => null, readMessages = () => ({ messages: [], voices: [] }), photo = null, now = () => new Date(), completeTask = async () => ({ error: 'The bot cannot complete tasks now.' }), pushKeys = null, sendPush = realSendPush }) {
+    const files = {
+        ...look.publicFiles(),
+        [STYLE_FILE]: { type: 'text/css; charset=utf-8', body: look.STYLE, keep: true },
+        [PUSH_FILE]: { type: 'text/javascript; charset=utf-8', body: PUSH_SCRIPT, keep: true },
+        '/sw.js': { type: 'text/javascript; charset=utf-8', body: SERVICE_WORKER },
+    };
     for (const file of Object.values(files)) {
         if (/css|manifest/.test(file.type)) file.gzip = zlib.gzipSync(file.body);
     }
@@ -393,6 +403,7 @@ ${people.length < 2 ? '' : html`<section><div class="title"><h2>Team</h2></div><
             pmt: (() => { const c = pmtCounts((readPmt()?.projects || []).flatMap((p) => p.machines.flatMap((m) => m.items)), toIsoDate(at)); return c.all ? `${c.overdue} overdue of ${c.all} checks` : 'Planned maintenance checks'; })(),
             pending: 'Share the list on WhatsApp',
             whatsapp: 'Each group message and what the bot did',
+            sops: `${marks.sops().length} SOPs: the steps for each kind of work`,
             history: Object.keys(mine).length ? `Weeks with marks: ${Object.keys(mine).length}` : 'No marks yet',
         };
         const badge = { pending: pending ? html`<span class="badge">${pending}</span>` : '' };
@@ -404,8 +415,8 @@ ${people.length < 2 ? '' : html`<section><div class="title"><h2>Team</h2></div><
         return view(html`<div class="head"><h1>More</h1></div>
 <section class="hero profile"><span class="who-am-i">${avatar(user, 'big')}<span><strong>${user}</strong>${roleName(opts)}</span></span>
 <ul><li><b>${own.open}</b>Pending</li><li><b>${own.overdue}</b>Overdue</li><li><b>${own.doneWeek}</b>Completed this week</li></ul></section>
-${group('Work', ['pmt', 'whatsapp', 'pending', 'photo'])}${group('Performance', ['marks', 'history'])}
-<div class="install"><div class="title"><h2>App</h2></div><div class="list"><details><summary class="row"><span class="sign phone">${icon('phone')}</span><div>Put the app on my phone<small>iPhone and Android</small></div></summary>
+${group('Work', ['pmt', 'sops', 'whatsapp', 'pending', 'photo'])}${group('Performance', ['marks', 'history'])}
+<div class="install"><div class="title"><h2>App</h2></div>${pushKeys ? html`<section class="card notify" id="notify"><b>Notifications</b><p class="soft small" id="push-note">${marks.hasPush(user) ? 'Notifications are on for a phone of yours. Press the button on a new phone.' : 'Turn on notifications on your phone: when you send S for a task, its SOP opens.'}</p><button id="push" data-key="${pushKeys.publicKey}">Turn on notifications</button><script src="${PUSH_FILE}" defer></script></section>` : ''}<div class="list"><details><summary class="row"><span class="sign phone">${icon('phone')}</span><div>Put the app on my phone<small>iPhone and Android</small></div></summary>
 <div class="inside"><h3>iPhone</h3><ol class="steps"><li>Open this page in <b>Safari</b></li><li>Press <b>Share</b></li><li>Press <b>Add to Home Screen</b></li></ol>
 <h3>Android</h3><ol class="steps"><li>Open this page in <b>Chrome</b></li><li>Press the <b>three dots</b></li><li>Press <b>Install app</b> or <b>Add to Home screen</b></li></ol>
 <p class="soft small" style="margin:12px 0 0">Then open ${look.APP_NAME} from the new icon and log in once.</p></div></details></div></div>
@@ -564,7 +575,99 @@ ${done ? row('Completed on', when(t.completed_at)) : ''}
 ${done ? row('Completed by', t.completed_by || '-') : ''}
 ${row(done ? 'Time taken' : 'Pending for', `${time(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} `)}
 ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/task/${t.todoist_task_id}">Open in Todoist</a>` : 'Not in Todoist yet')}
-</dl>`, user, { active: 'tasks', title: `Task ${taskNo(t)}`, back });
+</dl>${marks.sops().length ? html`<a class="button" style="margin-top:14px" href="/work?id=${t.id}">${done ? 'See the SOP ticks' : 'Open the SOP and complete'}</a>` : ''}`, user, { active: 'tasks', title: `Task ${taskNo(t)}`, back });
+    }
+
+    // ---- SOP and work in the app ----
+    // A task the user may see (the same people as on the task page).
+    const visibleTask = (user, id) => readTasks().find((x) => String(x.id) === String(id) && x.status !== 'cancelled'
+        && (peopleOf(user).includes(x.assignee) || peopleOf(user).includes(memberOf(x.started_by))
+            || helpersOf(x).some((h) => peopleOf(user).includes(memberOf(h)))));
+    const canEditSops = (user) => Boolean(rights(user).role || rights(user).tl);
+    // The team members who work on a task: who sent S (and the others who sent S too).
+    const workersOf = (t) => {
+        const names = [t.started_by, ...helpersOf(t)].map((n) => memberOf(n)).filter(Boolean);
+        return [...new Set(names.length ? names : [t.assignee])];
+    };
+
+    function sopsPage(user, saved) {
+        const list = marks.sops();
+        return view(html`<div class="head"><h1>SOPs</h1></div>
+<p class="soft">When somebody sends S for a task, the app opens the SOP that fits it. The task is completed in the app only when every step is ticked. An SOP fits a task when one of its <b>keywords</b> is in the task or its machine. The SOP without keywords is for all other work.</p>
+${saved ? html`<div class="card note-good">Saved.</div>` : ''}
+<a class="button" href="/sop">Add a new SOP</a>
+<ul class="list" style="margin-top:14px">${list.map((s) => html`<li><a class="row" href="/sop?id=${s.id}"><span class="sign sops">${icon('sops')}</span><div>${s.title}<small>${s.keywords ? `Keywords: ${s.keywords}` : 'For all other work'} · ${s.steps.length} steps</small></div>${icon('go')}</a></li>`)}</ul>`, user, { active: 'sops', title: 'SOPs' });
+    }
+
+    function sopForm(user, id, error, typed) {
+        const s = typed || (id ? marks.sop(id) : null);
+        if (id && !s) return null;
+        const steps = Array.isArray(s?.steps) ? s.steps.join('\n') : s?.steps || '';
+        return view(html`<div class="head"><h1>${id ? 'Change the SOP' : 'New SOP'}</h1></div>
+${error ? html`<div class="card note-bad"><b>${error}</b></div>` : ''}
+<form class="mark sop-form" method="post" action="/sop">${id ? html`<input type="hidden" name="id" value="${id}">` : ''}
+<label>Name<input name="title" maxlength="100" required value="${s?.title}" placeholder="For example: Steam trap"></label>
+<label>Keywords <small>(comma between them; empty = all other work)</small><input name="keywords" maxlength="300" value="${s?.keywords}" placeholder="steam trap, steam"></label>
+<label>Steps <small>(one step on each line)</small><textarea name="steps" rows="10" required placeholder="Close the steam valve&#10;Clean the strainer">${steps}</textarea></label>
+<button>Save the SOP</button></form>
+${id ? html`<form method="post" action="/sop/delete" style="margin-top:18px"><input type="hidden" name="id" value="${id}"><label class="soft small" style="display:flex;gap:10px;align-items:center;margin-bottom:10px"><input type="checkbox" name="sure" required style="width:22px;min-height:0;margin:0">Yes, delete this SOP</label><button class="plain bad">Delete this SOP</button></form>` : ''}`, user, { active: 'sops', title: 'SOP', back: { href: '/sops', name: 'SOPs' } });
+    }
+
+    function workPage(user, id, askedSop, error) {
+        const t = visibleTask(user, id);
+        if (!t) return null;
+        const sops = marks.sops();
+        const ticks = marks.ticksOf(t.id);
+        const sop = (askedSop && marks.sop(askedSop)) || (ticks.sopId && marks.sop(ticks.sopId)) || findSop(t, sops);
+        const done = t.status === 'completed';
+        const no = taskNo(t);
+        const head = html`<div class="head"><h1>Work ${no}</h1></div>
+<section class="card${t.pmt ? ' pmt' : ''}">${pmtPill(t)}<p class="task-text">${t.task_text}</p><p class="soft small" style="margin:6px 0 0">${t.area ? `${insights.machineName(t.area)} · ` : ''}${t.started_at ? `Started ${when(t.started_at)} by ${[t.started_by, ...helpersOf(t)].join(', ')}` : 'Not started'}</p></section>`;
+        const back = { href: `/task?id=${t.id}`, name: `Task ${no}` };
+        const opts = { active: 'tasks', title: `Work ${no}`, back };
+        if (!sop) return view(html`${head}<div class="card none">No SOP yet. Ask the TL to write one on the SOPs page.</div>`, user, opts);
+        const picker = html`<form class="sop-pick" method="get" action="/work"><input type="hidden" name="id" value="${t.id}"><label>SOP<select name="sop">${sops.map((s) => html`<option value="${s.id}" ${s.id === sop.id ? new Html('selected') : ''}>${s.title}</option>`)}</select></label><button class="plain">Show</button></form>`;
+        if (done) {
+            return view(html`${head}<section class="card"><h2>${sop.title}</h2><ol class="sop-steps">${sop.steps.map((s, i) => html`<li class="${ticks.steps.has(i) ? 'ticked' : ''}">${s}</li>`)}</ol>
+<p class="soft small">Completed ${when(t.completed_at)} by ${t.completed_by || '-'}. Ticked: ${ticks.steps.size} of ${sop.steps.length}.</p></section>`, user, opts);
+        }
+        const notStarted = !t.started_at;
+        return view(html`${head}${picker}
+${error ? html`<div class="card note-bad"><b>${error}</b></div>` : ''}
+<form class="card sop-work" method="post" action="/work"><input type="hidden" name="id" value="${t.id}"><input type="hidden" name="sop" value="${sop.id}">
+<h2>${sop.title}</h2><p class="soft small">Do each step, then tick it.</p>
+<ol class="sop-checks">${sop.steps.map((s, i) => html`<li><label><input type="checkbox" name="step${i}" ${ticks.sopId === sop.id && ticks.steps.has(i) ? new Html('checked') : ''}><span>${s}</span></label></li>`)}</ol>
+${notStarted ? html`<p class="bad small">First send ${no}s in the WhatsApp group.</p>` : ''}
+<div class="sop-buttons"><button class="plain" name="do" value="save">Save the ticks</button><button name="do" value="complete" ${notStarted ? new Html('disabled') : ''}>Complete the task</button></div></form>`, user, opts);
+    }
+
+    // The newest task the user started (for the notification text).
+    function latestStart(user) {
+        const since = now().getTime() - 6 * 3600000;
+        const t = readRows().filter((x) => x.status === 'pending' && x.started_at && new Date(x.started_at).getTime() >= since && workersOf(x).includes(user))
+            .sort((a, b) => b.started_at.localeCompare(a.started_at))[0];
+        if (!t) return { title: look.APP_NAME, body: 'Open the app to see your work.', url: '/' };
+        return { title: `${taskNo(t)} started: open the SOP`, body: `${t.area ? `${insights.machineName(t.area)} · ` : ''}${t.task_text}`.slice(0, 180), url: `/work?id=${t.id}`, tag: `task-${t.id}` };
+    }
+
+    // Sends a notification to the phones of each person who started a task (once).
+    async function notifyStarts() {
+        if (!pushKeys) return 0;
+        const since = now().getTime() - 6 * 3600000;
+        let sent = 0;
+        for (const t of readRows()) {
+            if (t.status !== 'pending' || !t.started_at || new Date(t.started_at).getTime() < since) continue;
+            for (const name of workersOf(t)) {
+                if (marks.wasPushed(t.id, name)) continue;
+                marks.notePushed(t.id, name, now());
+                for (const sub of marks.pushesOf(name)) {
+                    const result = await sendPush(sub, pushKeys);
+                    if (result === 'gone') marks.removePush(sub.endpoint);
+                    if (result === 'ok') sent++;
+                }
+            }
+        }
+        return sent;
     }
 
     // PMT: the repeating checks of the Todoist PMT projects, machine by machine.
@@ -778,7 +881,7 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
                 ...(gzip && { 'Content-Encoding': 'gzip' }),
                 'X-Frame-Options': 'DENY',
                 'X-Content-Type-Options': 'nosniff',
-                'Content-Security-Policy': "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'",
+                'Content-Security-Policy': "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'",
             });
             res.end(gzip ? zlib.gzipSync(String(body)) : String(body));
         };
@@ -813,6 +916,44 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
                 }
                 return go(`/marks?${new URLSearchParams({ week: form.week, saved: form.person })}`);
             }
+            if (url.pathname === '/push/subscribe') {
+                if (!pushKeys) return send(404, plainPage('Page not found'));
+                try {
+                    marks.addPush(user, JSON.parse(form.sub || 'null'), now());
+                } catch {
+                    return send(400, plainPage('Not saved'));
+                }
+                return send(200, 'ok');
+            }
+            if (url.pathname === '/sop' || url.pathname === '/sop/delete') {
+                if (!canEditSops(user)) return send(403, view('Only a TL, the MD, the GM or an Admin can change SOPs.', user));
+                if (url.pathname === '/sop/delete') {
+                    if (!form.sure) return go(`/sop?id=${encodeURIComponent(form.id || '')}`);
+                    marks.deleteSop(form.id);
+                    return go('/sops?saved=1');
+                }
+                try {
+                    marks.saveSop(form, user, now());
+                } catch (error) {
+                    return send(400, sopForm(user, form.id, error.message, form));
+                }
+                return go('/sops?saved=1');
+            }
+            if (url.pathname === '/work') {
+                const t = visibleTask(user, form.id);
+                const sop = t && marks.sop(form.sop);
+                if (!t || !sop) return send(404, view('Task not found.', user));
+                if (t.status !== 'pending') return go(`/work?id=${t.id}`);
+                const ticked = sop.steps.map((_, i) => i).filter((i) => form[`step${i}`]);
+                marks.saveTicks(t.id, sop.id, ticked, user, now());
+                if (form.do !== 'complete') return go(`/work?id=${t.id}&sop=${sop.id}`);
+                if (ticked.length < sop.steps.length) {
+                    return send(400, workPage(user, t.id, sop.id, `Tick all ${sop.steps.length} steps first. Ticked: ${ticked.length}.`));
+                }
+                const result = await completeTask(t.id, user);
+                if (result?.error) return send(400, workPage(user, t.id, sop.id, result.error));
+                return go(`/task?id=${t.id}`);
+            }
             if (url.pathname === '/mark') {
                 try {
                     marks.giveMark({ ...form, by: user }, now());
@@ -824,7 +965,7 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
         }
         if (req.method === 'GET') {
             if (url.pathname === '/dashboard') return go('/'); // the old address
-            const pages = ['/', '/marks', '/more', '/history', '/pending', '/tasks', '/task', '/machines', '/charts', '/photo', '/whatsapp', '/pmt'];
+            const pages = ['/', '/marks', '/more', '/history', '/pending', '/tasks', '/task', '/machines', '/charts', '/photo', '/whatsapp', '/pmt', '/sops', '/sop', '/work', '/push/latest'];
             if (!pages.includes(url.pathname)) return send(404, plainPage('Page not found'));
             if (!user) return send(200, loginPage());
             if (url.pathname === '/') return send(200, homePage(user));
@@ -833,6 +974,20 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
             if (url.pathname === '/tasks') return send(200, tasksPage(user, url.searchParams));
             if (url.pathname === '/machines') return send(200, machinesPage(user));
             if (url.pathname === '/pmt') return send(200, pmtPage(user, url.searchParams.get('project')));
+            if (url.pathname === '/push/latest') {
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+                return res.end(JSON.stringify(latestStart(user)));
+            }
+            if (url.pathname === '/sops') return canEditSops(user) ? send(200, sopsPage(user, url.searchParams.has('saved'))) : send(403, view('Only a TL, the MD, the GM or an Admin can change SOPs.', user));
+            if (url.pathname === '/sop') {
+                if (!canEditSops(user)) return send(403, view('Only a TL, the MD, the GM or an Admin can change SOPs.', user));
+                const form = sopForm(user, url.searchParams.get('id'));
+                return form ? send(200, form) : send(404, view('SOP not found.', user));
+            }
+            if (url.pathname === '/work') {
+                const work = workPage(user, url.searchParams.get('id'), url.searchParams.get('sop'));
+                return work ? send(200, work) : send(404, view('Task not found.', user));
+            }
             if (url.pathname === '/charts') return send(200, reportsPage(user, url.searchParams.get('days'), url.searchParams.get('at')));
             if (url.pathname === '/photo') return send(200, photoPage(user));
             if (url.pathname === '/whatsapp') {
@@ -853,13 +1008,15 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
         return send(404, plainPage('Page not found'));
     }
 
-    return http.createServer((req, res) => {
+    const server = http.createServer((req, res) => {
         answer(req, res).catch((error) => {
             console.error('[Error]', error.message);
             if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain' });
             res.end('Something went wrong. Please try again.');
         });
     });
+    server.notifyStarts = notifyStarts;
+    return server;
 }
 
 module.exports = { createMarksServer };
