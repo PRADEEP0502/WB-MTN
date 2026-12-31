@@ -336,7 +336,7 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
             : t.due_date === addDays(today, 1) ? 'Tomorrow' : null;
         const last = done ? `Took ${time(taskMs(t))}` : t.started_at ? `${clock(t.started_at)} by ${initials(memberOf(t.started_by) || t.started_by || '-')}` : `Target ${toShortDate(t.due_date)}`;
         const noStart = !done && !t.started_at && t.early_c_by;
-        return html`<a class="task${t.pmt ? ' pmt' : ''}" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span><span class="pills">${pmtPill(t)}${t.rework_of ? html`<span class="pill rework">Rework</span>` : ''}${t.cameBack ? html`<span class="pill rework">Came back</span>` : ''}${prio(t)}${!done && t.started_at ? html`<span class="pill started">Started</span>` : ''}${pill(state, label)}</span></span>
+        return html`<a class="task${t.pmt ? ' pmt' : ''}" href="/task?id=${t.id}"><span class="t1"><span>${taskNo(t)}${t.area ? ` · ${insights.machineName(t.area)}` : ''}</span><span class="pills">${pmtPill(t)}${t.rework_of || t.cameBack ? html`<span class="pill rework">Rework</span>` : ''}${prio(t)}${!done && t.started_at ? html`<span class="pill started">Started</span>` : ''}${pill(state, label)}</span></span>
 <span class="t2">${t.task_text}</span><span class="t3"><span class="who">${avatar(t.assignee, 'mini')}${t.assignee}</span>${noStart ? html`<span class="bad">C without S</span>` : html`<span>${last}</span>`}</span></a>`;
     }
 
@@ -548,7 +548,7 @@ ${rows.length === 0 ? html`<div class="card none">No task matches.</div>` : html
         walk(root);
         return view(html`<div class="head"><h1>Task ${taskNo(t)}</h1></div>
 <section class="card${t.pmt ? ' pmt' : ''}">${pmtPill(t)} ${prio(t)} ${pill(state)}<p class="task-text">${t.task_text}</p></section>
-${steps.length ? html`<section class="card note-bad"><b>${old ? html`Rework of ${link(old)}` : 'The problem came back'}</b>${steps.map(([before, after]) => reworkLine(before, after))}</section>` : ''}<dl class="info">
+${steps.length ? html`<section class="card note-bad"><b>${old ? html`Rework of ${link(old)}` : 'Rework: the problem came back'}</b>${steps.map(([before, after]) => reworkLine(before, after))}</section>` : ''}<dl class="info">
 ${row('Assigned to', done ? t.given_to : html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`)}
 ${done && t.cameBack ? row('Credit', creditOfFix(t)) : ''}
 ${done && !t.cameBack && t.assignee === OTHER_PERSON ? row('Credit', html`<span class="bad">${t.completed_by || '-'} (not in the team)</span>`) : ''}
