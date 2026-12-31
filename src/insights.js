@@ -63,7 +63,7 @@ function machineGroups(tasks, people, now, areas = []) {
         }));
 }
 
-const STATUSES = ['all', 'open', 'overdue', 'done'];
+const STATUSES = ['all', 'open', 'overdue', 'done', 'rework'];
 const PERIODS = ['7', '30', '90', 'all'];
 const MAX_ROWS = 300;
 
@@ -91,6 +91,8 @@ function findTasks(tasks, people, filters, now) {
             if (filters.status === 'open' && isDone(t)) return false;
             if (filters.status === 'overdue' && t.state !== 'overdue') return false;
             if (filters.status === 'done' && !isDone(t)) return false;
+            // Rework: the reworks (35-1) and the tasks whose problem came back (35).
+            if (filters.status === 'rework' && !t.rework_of && !t.cameBack) return false;
             // Open tasks are always shown, however old. The period is for the date given.
             if (since && givenOn(t) < since && isDone(t)) return false;
             const text = `${taskNo(t)} ${t.task_text} ${t.assignee} ${t.area || ''} ${machineName(t.area)} ${t.assigned_by || ''}`.toLowerCase();
