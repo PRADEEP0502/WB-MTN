@@ -684,19 +684,13 @@ ${notStarted ? html`<p class="bad small">First send ${no}s in the WhatsApp group
         const projects = list.projects.map((p, i) => ({ ...p, i, counts: pmtCounts(p.machines.flatMap((m) => m.items), today) }));
         const shown = projects.find((p) => String(p.i) === askedProject) || projects[0];
         const all = pmtCounts(projects.flatMap((p) => p.machines.flatMap((m) => m.items)), today);
-        const dueText = (item) => !item.due ? 'No date'
-            : item.due < today ? `Overdue ${days(insights.daysBetween(item.due, today))}`
-            : item.due === today ? 'Today' : `Next ${toShortDate(item.due)}`;
-        const state = (item) => (!item.due ? '' : item.due < today ? 'overdue' : item.due === today ? 'today' : 'done');
         const machines = shown.machines.map((m) => ({ ...m, counts: pmtCounts(m.items, today) }))
             .sort((a, b) => b.counts.overdue - a.counts.overdue || b.counts.dueToday - a.counts.dueToday || a.name.localeCompare(b.name));
-        const order = (a, b) => (a.due || '9').localeCompare(b.due || '9');
         return view(html`${head}
 <div class="tiles">${[['Overdue', all.overdue, all.overdue ? 'alert' : ''], ['Due today', all.dueToday, ''], ['Up to date', all.ok, all.ok ? 'ok' : '']].map(([name, n, kind]) => html`<span class="tile ${kind}"><b>${n}</b>${name}</span>`)}</div>
 <nav class="chips" aria-label="PMT project">${projects.map((p) => html`<a href="/pmt?project=${p.i}" ${current(p === shown)}>${p.name}${p.counts.overdue ? html` <b>${p.counts.overdue}</b>` : ''}</a>`)}</nav>
 <section><div class="title"><h2>${shown.name}</h2><span class="soft small">${shown.counts.overdue} overdue · ${shown.counts.all} checks</span></div>
-${machines.map((m) => html`<details class="list person pmt-machine"><summary class="row"><span class="sign pmt">${icon('pmt')}</span><div>${m.name}<small>${m.section ? `${m.section} · ` : ''}${m.counts.all} checks</small></div>${m.counts.overdue ? html`<span class="pill overdue">${m.counts.overdue} overdue</span>` : m.counts.dueToday ? html`<span class="pill">${m.counts.dueToday} today</span>` : html`<span class="pill done">Up to date</span>`}</summary>
-<ul class="plain checks">${[...m.items].sort(order).map((item) => html`<li class="${state(item)}"><span>${item.text}</span><small>${item.every ? `${item.every} · ` : ''}<b>${dueText(item)}</b></small></li>`)}</ul></details>`)}
+<ul class="list pmt-machines">${machines.map((m) => html`<li class="row"><span class="sign pmt">${icon('pmt')}</span><div>${m.name}</div>${m.counts.overdue ? html`<span class="pill overdue">${m.counts.overdue} overdue</span>` : m.counts.dueToday ? html`<span class="pill">${m.counts.dueToday} today</span>` : html`<span class="pill done">Up to date</span>`}</li>`)}</ul>
 </section>
 <p class="soft small foot">From the Todoist PMT projects${list.at ? `, read at ${when(list.at)}` : ''}. A check that is ticked in Todoist moves to its next date. Overdue: its date has passed and it was not ticked.</p>`, user, { active: 'pmt', title: 'PMT', back: MORE });
     }

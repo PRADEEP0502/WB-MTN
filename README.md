@@ -198,7 +198,7 @@ PMT work has its own WhatsApp group. Put its ID in `.env` as `PMT_GROUP_IDS` (ru
 The Todoist PMT projects (`TODOIST_PMT_PROJECTS` in .env, comma between the IDs) have a header task for each machine (`* 6T`) with repeating checks under it. With them:
 
 - Work from the PMT group goes to the PMT project, in the **section of its machine** ("6T, steam trap leaking" goes to PMT-SOFTFLOW BULK, section SOFTFLOW BULK). It is not put under the header task, because Todoist opens the finished sub-tasks of a repeating task again. Work with no machine goes to the project with COMMON in its name. The location in the title is the section name.
-- The app has a **PMT checklist** page (More → PMT checklist): every machine with its checks, overdue first. A check ticked in Todoist moves to its next date; a check whose date has passed is overdue. The bot reads the PMT projects every 15 minutes.
+- The app has a **PMT checklist** page (More → PMT checklist): every machine by name only (like "3T - 26") with its overdue count, overdue first. The single checks are not shown. A check ticked in Todoist moves to its next date; a check whose date has passed is overdue. The bot reads the PMT projects every 15 minutes.
 
 ## Pending work photo
 
