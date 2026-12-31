@@ -524,12 +524,17 @@ ${rows.length === 0 ? html`<div class="card none">No task matches.</div>` : html
         const old = t.rework_from && all.find((x) => Number(x.id) === Number(t.rework_from));
         const cameBack = all.filter((x) => Number(x.rework_from) === Number(t.id));
         const link = (x) => html`<a href="/task?id=${x.id}">${taskNo(x)}</a>`;
+        // Who did the work: the credited people, or the WhatsApp name of somebody outside the team.
+        const doers = (x) => (x.assignee === OTHER_PERSON ? [x.completed_by || OTHER_PERSON] : [x.assignee, ...(x.with || [])]).join(', ');
+        // One line: who did the work before (red), and who has it now.
+        const reworkLine = (before, after) => html`<span class="rework-line">${link(before)} done by <b class="before">${doers(before)}</b>${before.completed_at ? ` (${when(before.completed_at)})` : ''} → ${link(after)} ${after.status === 'completed' ? html`done by <b class="now">${doers(after)}</b> (${when(after.completed_at)})` : html`now with <b class="now">${after.assignee}</b>, not done yet`}</span>`;
         return view(html`<div class="head"><h1>Task ${taskNo(t)}</h1></div>
 <section class="card${t.pmt ? ' pmt' : ''}">${pmtPill(t)} ${prio(t)} ${pill(state)}<p class="task-text">${t.task_text}</p></section>
-${old ? html`<section class="card note-bad"><b>Rework of ${link(old)}</b><span>The same problem came back. Done before by ${old.assignee}${old.completed_at ? ` on ${when(old.completed_at)}` : ''}.</span></section>` : ''}
-${cameBack.length ? html`<section class="card note-bad"><b>The problem came back</b><span>Rework${cameBack.map((x) => html` ${link(x)}`)}</span></section>` : ''}<dl class="info">
+${old ? html`<section class="card note-bad"><b>Rework of ${link(old)}</b>${reworkLine(old, t)}</section>` : ''}
+${cameBack.length ? html`<section class="card note-bad"><b>The problem came back</b>${cameBack.map((x) => reworkLine(t, x))}</section>` : ''}<dl class="info">
 ${row('Assigned to', done ? t.given_to : html`<a href="${tasksLink({ person: t.assignee, days: 'all' })}">${t.assignee}</a>`)}
-${done ? row('Credit', html`${[t.assignee, ...(t.with || [])].map((p, i) => html`${i ? ', ' : ''}<a href="${tasksLink({ person: p, days: 'all' })}">${p}</a>`)}`) : ''}
+${done && t.assignee === OTHER_PERSON ? row('Credit', html`<span class="bad">${t.completed_by || '-'} (not in the team)</span>`) : ''}
+${done && t.assignee !== OTHER_PERSON ? row('Credit', html`${[t.assignee, ...(t.with || [])].map((p, i) => html`${i ? ', ' : ''}<a href="${tasksLink({ person: p, days: 'all' })}">${p}</a>`)}`) : ''}
 ${row('Machine', t.area ? html`<a href="${tasksLink({ area: insights.machineName(t.area), days: 'all' })}">${insights.machineName(t.area)}</a>` : '-')}
 ${row('Given by', t.assigned_by || '-')}
 ${row('Given on', when(t.assigned_at))}

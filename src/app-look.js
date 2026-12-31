@@ -137,6 +137,8 @@ main { padding: 30px 32px 48px; max-width: 1120px; }
 .task.pmt, .card.pmt { box-shadow: inset 4px 0 0 #8b5cf6; }
 .note-bad { display: grid; gap: 4px; border-left: 4px solid var(--warn); }
 .note-bad b { color: var(--warn); } .note-bad span { color: var(--soft); font-size: .9rem; }
+.rework-line b.before { color: var(--red-text); }
+.rework-line b.now { color: var(--text, #fff); }
 .none { text-align: center; color: var(--soft); padding: 26px 18px; } .none svg { display: block; width: 34px; height: 34px; margin: 0 auto 8px; color: var(--good); }
 
 /* Lists with one line for each thing, as in the phone's own settings. */
