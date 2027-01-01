@@ -235,7 +235,7 @@ The weekly mark is out of 100, in 7 parts:
 | Part | Max | Who |
 |---|---|---|
 | Duration | 15 | Auto, from the tasks: each completed task gets full marks up to 2 hrs, 3/4 up to 4 hrs, half up to 8 hrs, 1/4 above. No task completed: 0. |
-| Punctuality | 15 | The TL gives it for now. Later it comes from the HRMS (present, absent, late). |
+| Punctuality | 15 | **Auto from our HRMS** (the eSSL punch reports): 15, 1 less for each late day, 3 less for each absent day, never below 0. Only days with a report in the HRMS count. The TL ticks "correct" or changes it. Without the HRMS (or without the person's ticket number) the TL gives it. |
 | SOP | 15 | Auto: completed tasks with every SOP step ticked in the app, out of all completed tasks. |
 | Rework | 15 | Auto: 5 less for each rework of this person's work. |
 | Ownership | 15 | The TM gives a mark about themself, the TL sees it and gives the final mark. |
@@ -259,6 +259,8 @@ Setup:
      "PRADEEP": {}
    }
    ```
+
+   For Punctuality from the HRMS, add each person's HRMS ticket number: `"VT": { "tl": "PRADEEP", "hrms": "1234" }`, and put the HRMS address in `.env`: `HRMS_URL=http://127.0.0.1:8081` (the HRMS on the same server). The app reads the attendance every 30 minutes and only reads; it changes nothing in the HRMS.
 
    People who must see everybody, for example the managing director or the general manager, get a role: `"MD": { "role": "MD" }`, `"GM": { "role": "GM" }` or `"PRADEEP": { "role": "Admin" }`. Both see all tasks and all marks. They give no marks and have no tasks of their own here.
 

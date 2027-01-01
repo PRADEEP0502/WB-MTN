@@ -10,6 +10,7 @@ const { loadTeam, openMarks } = require('../src/marks');
 const { createMarksServer } = require('../src/marks-web');
 const { completeViaBot } = require('../src/bot-api');
 const { loadKeys } = require('../src/push');
+const { createHrms } = require('../src/hrms');
 
 // A new start of a task: a notification to the phones of its people.
 const NOTIFY_MS = 20000;
@@ -66,7 +67,14 @@ const readMessages = cached((db) => {
 try {
     const team = loadTeam();
     const photo = process.env.WA_GROUP_IDS ? loadPendingPhoto(loadGroupIds()) : null;
-    const server = createMarksServer({ team, marks: openMarks(team), readTasks, readAreas: readAreaList, readPmt: readPmtList, readMessages, photo, completeTask: completeViaBot, pushKeys: loadKeys() });
+    // Punctuality from our HRMS (HRMS_URL in .env, "hrms" ticket numbers in team.json).
+    const hrms = createHrms({ url: process.env.HRMS_URL, team });
+    if (hrms.on) {
+        hrms.start()?.then(() => console.log(`HRMS attendance: ${hrms.readAt() ? 'read' : 'not read yet'}`));
+    } else if (process.env.HRMS_URL) {
+        console.log('HRMS_URL is set, but nobody in team.json has an "hrms" ticket number. Punctuality is given by the TL.');
+    }
+    const server = createMarksServer({ team, marks: openMarks(team), readTasks, readAreas: readAreaList, readPmt: readPmtList, readMessages, photo, completeTask: completeViaBot, pushKeys: loadKeys(), attendance: (person, week) => hrms.weekOf(person, week) });
     let notifying = false;
     setInterval(() => {
         if (notifying) return;

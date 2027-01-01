@@ -11,6 +11,7 @@ const { Database } = require('node-sqlite3-wasm');
 const { toIsoDate, taskMs, taskNo } = require('./parse');
 const { removeStaleLock } = require('./db');
 const { SAMPLE_SOPS, stepsFrom } = require('./sop');
+const { punctualityOf } = require('./hrms');
 
 const ROOT = path.join(__dirname, '..');
 const MARKS_FILE = path.join(ROOT, 'data', 'marks.db');
@@ -97,11 +98,12 @@ CREATE TABLE IF NOT EXISTS push_sent (
     PRIMARY KEY (task_id, name)
 );`;
 
-// team.json: { "VT": { "tl": "RAVI" }, "RAVI": {}, "MD": { "role": "MD" } }
+// team.json: { "VT": { "tl": "RAVI", "hrms": "1234" }, "RAVI": {}, "MD": { "role": "MD" } }
+// hrms: the person's ticket number in the HRMS (for Punctuality), optional.
 // A person with a role (MD, GM or Admin) sees everybody, and has no work of their own here.
 const ROLES = ['MD', 'GM', 'Admin'];
 function parseTeam(json) {
-    const team = new Map(Object.entries(json).map(([name, v]) => [name, { tl: v?.tl || null, role: v?.role || null }]));
+    const team = new Map(Object.entries(json).map(([name, v]) => [name, { tl: v?.tl || null, role: v?.role || null, hrms: v?.hrms ? String(v.hrms).trim() : null }]));
     for (const [name, { tl, role }] of team) {
         if (role && !ROLES.includes(role)) throw new Error(`team.json: the role of "${name}" must be ${ROLES.join(' or ')}`);
         if (role && tl) throw new Error(`team.json: "${name}" has a role, so they cannot have a TL`);
@@ -186,7 +188,8 @@ function weekWork(tasks, person, week, now) {
 
 // The weekly mark, out of 100, in 7 parts. how:
 //   auto: from the tasks; the TL ticks "correct" or changes it.
-//   tl:   the TL gives it (Punctuality: until it comes from the HRMS).
+//   tl:   the TL gives it (Punctuality, when the HRMS has no days for the person;
+//         with HRMS days it is auto).
 //   self: the TM gives a mark, the TL sees it and gives the final mark.
 const PARTS = [
     { key: 'duration', name: 'Duration', max: 15, how: 'auto' },
@@ -205,8 +208,9 @@ const speedOf = (ms) => (ms <= 2 * HOUR ? 1 : ms <= 4 * HOUR ? 0.75 : ms <= 8 * 
 const round1 = (v) => Math.round(v * 10) / 10;
 
 // The auto parts from the tasks. work: from weekWork. sopDone(taskId): the task
-// was completed in the app with every SOP step ticked. { key: { value, why } }
-function autoParts(work, sopDone = () => false) {
+// was completed in the app with every SOP step ticked. attendance: the week in
+// the HRMS (see hrms.js), or null. { key: { value, why } }
+function autoParts(work, sopDone = () => false, attendance = null) {
     const max = Object.fromEntries(PARTS.map((part) => [part.key, part.max]));
     const done = work.list.filter((t) => t.done);
     const share = (key, n, what) => (done.length
@@ -220,17 +224,20 @@ function autoParts(work, sopDone = () => false) {
     const rework = { value: Math.max(0, max.rework - REWORK_MINUS * n), why: n ? `${n} rework, ${REWORK_MINUS} less each` : 'No rework' };
     // Communication: the group knew when the work started (S sent in the group).
     const communication = share('communication', done.filter((t) => t.started).length, 'with S sent in the group');
-    return { duration, sop, rework, communication };
+    const punctuality = attendance ? punctualityOf(attendance, max.punctuality) : undefined;
+    return { duration, sop, rework, communication, ...(punctuality ? { punctuality } : {}) };
 }
 
 // All 7 parts and the total. given: { TL: { part: row }, TM: { part: row }, remark }
 // from partsOf, or null. The TL mark is the final one; an auto part counts as it
 // is until the TL checks it.
-function weekScore(work, given, sopDone) {
-    const auto = autoParts(work, sopDone);
+// With the HRMS days of the week (attendance), Punctuality is an auto part too.
+function weekScore(work, given, sopDone, attendance = null) {
+    const auto = autoParts(work, sopDone, attendance);
     const tlOf = (key) => given?.TL?.[key] ?? null;
     const tmOf = (key) => given?.TM?.[key]?.value ?? null;
-    const parts = PARTS.map((part) => {
+    const parts = PARTS.map((fixed) => {
+        const part = auto[fixed.key] && !fixed.auto ? { ...fixed, how: 'auto', auto: true } : fixed;
         const tl = tlOf(part.key);
         const tm = tmOf(part.key);
         if (part.how === 'auto') {
@@ -309,7 +316,7 @@ function openMarks(team, file = MARKS_FILE) {
             if (!team.get(person)?.tl || team.get(person).tl !== by) throw new Error('Only the TL can give these marks.');
             if (!openWeeks(now).includes(week)) throw new Error('This week is closed.');
             const rows = PARTS.map((part) => {
-                const isOk = part.auto && Boolean(ok[part.key]);
+                const isOk = Boolean(ok[part.key]) && autoValues[part.key] !== undefined;
                 return [part.key, isOk ? autoValues[part.key] : partValue(part, values[part.key]), isOk ? 1 : 0];
             });
             for (const [key, value, isOk] of rows) {

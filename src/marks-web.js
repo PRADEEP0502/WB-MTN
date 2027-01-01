@@ -265,7 +265,7 @@ const selfForm = (week, score) => {
 // for the person who finished it, see credit.js), readAreas() the machines with
 // their Todoist section.
 // photo: { groupId, groupIds, times } of the pending work photo, or null.
-function createMarksServer({ team, marks, readTasks: readRows, readAreas = () => [], readPmt = () => null, readMessages = () => ({ messages: [], voices: [] }), photo = null, now = () => new Date(), completeTask = async () => ({ error: 'The bot cannot complete tasks now.' }), pushKeys = null, sendPush = realSendPush }) {
+function createMarksServer({ team, marks, readTasks: readRows, readAreas = () => [], readPmt = () => null, readMessages = () => ({ messages: [], voices: [] }), photo = null, now = () => new Date(), completeTask = async () => ({ error: 'The bot cannot complete tasks now.' }), pushKeys = null, sendPush = realSendPush, attendance = () => null }) {
     const files = {
         ...look.publicFiles(),
         [STYLE_FILE]: { type: 'text/css; charset=utf-8', body: look.STYLE, keep: true },
@@ -299,7 +299,8 @@ function createMarksServer({ team, marks, readTasks: readRows, readAreas = () =>
         const sop = ticks.sopId && marks.sop(ticks.sopId);
         return Boolean(sop) && ticks.steps.size >= sop.steps.length;
     };
-    const scoreOf = (person, week, work) => weekScore(work, marks.partsOf(person)[week], sopDone);
+    // attendance(person, week): the HRMS days of that week (Punctuality), or null.
+    const scoreOf = (person, week, work) => weekScore(work, marks.partsOf(person)[week], sopDone, attendance(person, week));
 
     function userOf(req) {
         const token = /(?:^|;\s*)wb_session=([0-9a-f]+)/.exec(req.headers.cookie || '')?.[1];
@@ -499,7 +500,7 @@ ${people.map((person) => {
         const tasks = readTasks();
         const kinds = isTl ? ['TM', 'TL'] : ['TM'];
         const shown = Object.keys(weeks).sort().reverse();
-        const scores = shown.map((w) => weekScore(weekWork(tasks, person, w, now()), weeks[w], sopDone));
+        const scores = shown.map((w) => weekScore(weekWork(tasks, person, w, now()), weeks[w], sopDone, attendance(person, w)));
         const average = scores.length ? scores.reduce((sum, x) => sum + x.total, 0) / scores.length : null;
         const oldWeeks = Object.keys(old).filter((w) => !weeks[w] && kinds.some((k) => old[w][k])).sort().reverse();
         const title = person === user ? 'My history' : person;
@@ -1020,7 +1021,7 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
             if (!user) return go('/');
             if (url.pathname === '/score') {
                 try {
-                    const auto = weekScore(weekWork(readTasks(), form.person, form.week, now()), null, sopDone).parts.filter((part) => part.auto);
+                    const auto = weekScore(weekWork(readTasks(), form.person, form.week, now()), null, sopDone, attendance(form.person, form.week)).parts.filter((part) => part.auto);
                     marks.giveTlParts({
                         by: user, person: form.person, week: form.week, values: form, remark: form.remark || '',
                         // Ticked "correct" and no new number: the auto mark.
