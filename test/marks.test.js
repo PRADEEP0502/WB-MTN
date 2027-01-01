@@ -89,6 +89,7 @@ test('the web page', async (t) => {
         const res = await post('/login', { name, pin: pins[name] });
         const cookie = res.headers.get('set-cookie').split(';')[0];
         return {
+            cookie,
             get: async (path) => {
                 const r = await fetch(base + path, { headers: { cookie } });
                 return [r.status, await r.text()];
@@ -230,7 +231,24 @@ test('the web page', async (t) => {
     assert.match(vtPage, /href="\/charts\?days=day&#38;at=2026-12-14#who"[\s\S]*Reports[\s\S]*Completed, last 30 days[\s\S]*Pending now \(2\)/);
     const [, today] = await boss.get('/charts?days=day&at=2026-12-16&person=VT');
     assert.match(today, /1 started · 1 not started[\s\S]*Started \(1\)[\s\S]*overdue[\s\S]*so far[\s\S]*Given, not started \(1\)[\s\S]*open &#60;b&#62;/);
-    assert.equal(charts.includes('<script'), false);
+    assert.equal(/<script(?! src="\/app\/print-[0-9a-f]{10}\.js" defer><\/script>)/.test(charts), false); // only the print button's file
+    // Reports: now, side by side, one machine, Excel and PDF.
+    const [, report] = await boss.get('/charts?days=week&at=2026-12-14');
+    assert.match(report, /href="\/charts\.csv\?days=week&#38;at=2026-12-14"[\s\S]*data-print[\s\S]*<h2>Now<\/h2>[\s\S]*<b>2<\/b>Pending[\s\S]*<b>1<\/b>Overdue[\s\S]*Most overdue: <a[^>]*>VT 1<\/a>/);
+    assert.match(report, /<h2>Compare<\/h2>[\s\S]*<th class="n">Mark<\/th>[\s\S]*<th><a[^>]*>VT<\/a><\/th><td class="n">[\s\S]*?<td class="n bad">1<\/td><td class="n"><b>[\d.]+<\/b>\*?<\/td>/);
+    const [, machineWeek] = await boss.get('/charts?days=week&at=2026-12-14&machine=6T%20machine');
+    assert.match(machineWeek, /id="machine"[\s\S]*<b>6T machine<\/b><small>0 completed in this week · 1 pending now[\s\S]*Pending now \(1\)[\s\S]*overdue/);
+    assert.equal((await boss.get('/charts?days=week&at=2026-12-14&machine=nothing'))[0], 200);
+    const csv = await fetch(`${base}/charts.csv?days=week&at=2026-12-14`, { headers: { cookie: boss.cookie } });
+    assert.match(csv.headers.get('content-disposition'), /attachment; filename="report-week-2026-12-14\.csv"/);
+    const csvBytes = Buffer.from(await csv.arrayBuffer());
+    assert.deepEqual([...csvBytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]); // so Excel reads it as UTF-8
+    const csvText = csvBytes.toString('utf8').slice(1);
+    assert.match(csvText, /^Report: This week/);
+    assert.match(csvText, /\r\nPerson,Given,Completed,On time,Late,On time %,Average time,Rework,Pending now,Overdue now,Mark \(week of 14\.12\.26\),Mark final\r\nVT,/);
+    assert.match(csvText, /Pending now,ID,Task[\s\S]*"open <b>"|Pending now,ID,Task[\s\S]*open <b>/);
+    const printJs = report.match(/src="(\/app\/print-[0-9a-f]{10}\.js)"/)[1];
+    assert.match(await (await fetch(base + printJs)).text(), /window\.print\(\)/);
     const [, photoPage] = await boss.get('/photo');
     assert.match(photoPage, /PENDING_PHOTO_GROUP is empty/);
     assert.match(photoPage, /class="no">\d\d</); // the task ID, not 1, 2, 3

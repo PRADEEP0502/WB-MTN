@@ -8,7 +8,7 @@ const zlib = require('zlib');
 const crypto = require('crypto');
 const { formatDuration, toIsoDate, toShortDate, taskMs, taskNo } = require('./parse');
 const { buildPendingText, priorityOf, byPriority } = require('./list');
-const { weekWork, weekScore, openWeeks, addDays, MAX_MARK, PARTS, TOTAL } = require('./marks');
+const { weekWork, weekScore, weekOf, openWeeks, addDays, MAX_MARK, PARTS, TOTAL } = require('./marks');
 const { buildDashboard, RECENT_DAYS } = require('./dashboard');
 const insights = require('./insights');
 const { barChart } = require('./charts');
@@ -18,8 +18,9 @@ const look = require('./app-look');
 const { creditTasks, teamMember, OTHER_PERSON } = require('./credit');
 const { findSop } = require('./sop');
 const { sendPush: realSendPush } = require('./push');
-const { SERVICE_WORKER, PUSH_SCRIPT } = require('./app-scripts');
+const { SERVICE_WORKER, PUSH_SCRIPT, PRINT_SCRIPT } = require('./app-scripts');
 const PUSH_FILE = `/app/push-${crypto.createHash('sha256').update(PUSH_SCRIPT).digest('hex').slice(0, 10)}.js`;
+const PRINT_FILE = `/app/print-${crypto.createHash('sha256').update(PRINT_SCRIPT).digest('hex').slice(0, 10)}.js`;
 
 // The others who sent S for a task: they work on it together.
 const helpersOf = (t) => { try { return JSON.parse(t.helpers || '[]'); } catch { return []; } };
@@ -270,6 +271,7 @@ function createMarksServer({ team, marks, readTasks: readRows, readAreas = () =>
         ...look.publicFiles(),
         [STYLE_FILE]: { type: 'text/css; charset=utf-8', body: look.STYLE, keep: true },
         [PUSH_FILE]: { type: 'text/javascript; charset=utf-8', body: PUSH_SCRIPT, keep: true },
+        [PRINT_FILE]: { type: 'text/javascript; charset=utf-8', body: PRINT_SCRIPT, keep: true },
         '/sw.js': { type: 'text/javascript; charset=utf-8', body: SERVICE_WORKER },
     };
     for (const file of Object.values(files)) {
@@ -820,9 +822,70 @@ ${part('Completed', r.done, 'done', r.person)}${part('Started', r.started, 'star
 ${!pick && idle.length ? html`<p class="soft small">Nothing ${inSpan}: ${idle.join(', ')}</p>` : ''}`;
     }
 
-    function reportsPage(user, askedPeriod, at, askedPerson) {
+    // The numbers of a report for each person, side by side, and the tasks it
+    // counts. period, since, today: from reportData. Used by the page and the Excel file.
+    function reportTable(all, user, d) {
+        const from = d.since;
+        const to = addDays(d.today, 1);
+        const dayOf = (iso) => (iso ? toIsoDate(new Date(iso)) : null);
+        const inside = (iso) => { const x = dayOf(iso); return Boolean(x) && x >= from && x < to; };
+        const people = peopleOf(user).filter((p) => p !== OTHER_PERSON);
+        const credited = (t, p) => t.assignee === p || (t.with || []).includes(p);
+        const done = all.filter((t) => t.status === 'completed' && inside(t.completed_at)).sort((a, b) => a.completed_at.localeCompare(b.completed_at));
+        const nowRows = new Map(buildDashboard(all, people, now()).rows.map((r) => [r.person, r]));
+        // Marks: the week of a day or a week, for the TL, the MD and the Admin.
+        const markWeek = ['day', 'week'].includes(d.period) && (rights(user).tl || seesAll(user)) ? weekOf(new Date(`${from}T12:00`)) : null;
+        const rows = people.map((person) => {
+            const mine = done.filter((t) => credited(t, person));
+            const onTime = mine.filter((t) => dayOf(t.completed_at) <= t.due_date).length;
+            const score = markWeek && team.get(person)?.tl ? scoreOf(person, markWeek, weekWork(all, person, markWeek, now())) : null;
+            return {
+                person,
+                given: all.filter((t) => t.status !== 'cancelled' && t.assignee === person && inside(t.assigned_at)).length,
+                done: mine.length,
+                onTime,
+                late: mine.length - onTime,
+                onTimePct: mine.length ? Math.round((onTime / mine.length) * 100) : null,
+                avgMs: mine.length ? mine.reduce((sum, t) => sum + taskMs(t), 0) / mine.length : null,
+                rework: mine.filter((t) => t.cameBack).length,
+                open: nowRows.get(person)?.open || 0,
+                overdue: nowRows.get(person)?.overdue || 0,
+                mark: score ? { total: score.total, complete: score.complete } : null,
+            };
+        }).sort((a, b) => b.done - a.done || b.open - a.open || a.person.localeCompare(b.person));
+        const open = all.filter((t) => t.status === 'pending' && people.includes(t.assignee)).sort((a, b) => a.due_date.localeCompare(b.due_date));
+        return { rows, done: done.filter((t) => people.some((p) => credited(t, p))), open, markWeek, today: toIsoDate(now()) };
+    }
+
+    // The report as a file for Excel (CSV): the people side by side, the tasks
+    // completed and the tasks pending now.
+    function reportCsv(user, askedPeriod, at) {
         const all = readTasks();
         const d = insights.reportData(all, peopleOf(user), now(), askedPeriod, readAreas(), at);
+        const r = reportTable(all, user, d);
+        const cell = (v) => { const x = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; };
+        const line = (cells) => cells.map(cell).join(',');
+        const stamp = (iso) => (iso ? `${toShortDate(toIsoDate(new Date(iso)))} ${timeLabel(new Date(iso))}` : '');
+        const out = [
+            line([`Report: ${d.name}`, d.period === 'day' ? dayDate(d.since) : `${dayDate(d.since)} to ${dayDate(d.today)}`]),
+            line([`Made ${stamp(now().toISOString())}`]),
+            '',
+            line(['Person', 'Given', 'Completed', 'On time', 'Late', 'On time %', 'Average time', 'Rework', 'Pending now', 'Overdue now', ...(r.markWeek ? [`Mark (week of ${toShortDate(r.markWeek)})`, 'Mark final'] : [])]),
+            ...r.rows.map((x) => line([x.person, x.given, x.done, x.onTime, x.late, x.onTimePct ?? '', x.avgMs === null ? '' : time(x.avgMs), x.rework, x.open, x.overdue, ...(r.markWeek ? [x.mark ? x.mark.total : '', x.mark ? (x.mark.complete ? 'Yes' : 'No') : ''] : [])])),
+            '',
+            line(['Completed', 'ID', 'Task', 'Machine', 'Done by', 'Given', 'Started (S)', 'Completed (C)', 'Time taken', 'Target', 'On time', 'Rework']),
+            ...r.done.map((t) => line(['', taskNo(t), t.task_text, t.area ? insights.machineName(t.area) : '', [t.assignee, ...(t.with || [])].join(' + '), stamp(t.assigned_at), stamp(t.started_at), stamp(t.completed_at), time(taskMs(t)), toShortDate(t.due_date), toIsoDate(new Date(t.completed_at)) <= t.due_date ? 'On time' : 'Late', t.cameBack ? 'Came back' : t.rework_of ? 'Rework task' : ''])),
+            '',
+            line(['Pending now', 'ID', 'Task', 'Machine', 'Person', 'Given', 'Started (S)', 'Target', 'Overdue days']),
+            ...r.open.map((t) => line(['', taskNo(t), t.task_text, t.area ? insights.machineName(t.area) : '', t.assignee, stamp(t.assigned_at), stamp(t.started_at), toShortDate(t.due_date), t.due_date < r.today ? insights.daysBetween(t.due_date, r.today) : ''])),
+        ];
+        return { name: `report-${d.period}-${d.since}.csv`, body: `\ufeff${out.join('\r\n')}\r\n` };
+    }
+
+    function reportsPage(user, askedPeriod, at, askedPerson, askedMachine) {
+        const all = readTasks();
+        const d = insights.reportData(all, peopleOf(user), now(), askedPeriod, readAreas(), at);
+        const table = reportTable(all, user, d);
         const { period } = d;
         const yearly = period === 'year';
         const COLORS = { given: '#3987e5', done: '#199e70', late: '#d95926' };
@@ -853,21 +916,55 @@ ${!pick && idle.length ? html`<p class="soft small">Nothing ${inSpan}: ${idle.jo
         };
         const shared = { status: 'done', days: 'all' };
         const { categories } = d;
+        const here = (extra = {}) => `/charts?${new URLSearchParams({ days: period, at: d.since, ...extra })}`;
+        // Now: what is open, whatever time the report shows.
+        const openNow = table.rows.reduce((sum, r) => sum + r.open, 0);
+        const lateNow = table.rows.reduce((sum, r) => sum + r.overdue, 0);
+        const mostLate = table.rows.filter((r) => r.overdue).sort((a, b) => b.overdue - a.overdue).slice(0, 4);
+        const nowCard = html`<section class="card now-card"><div class="title" style="margin:0 0 8px"><h2>Now</h2><span class="soft small">${clock(now().toISOString())}</span></div>
+<div class="tiles three"><a class="tile" href="${tasksLink({ status: 'open', days: 'all' })}"><b>${openNow}</b>Pending</a><a class="tile ${lateNow ? 'alert' : 'ok'}" href="${tasksLink({ status: 'overdue', days: 'all' })}"><b>${lateNow}</b>Overdue</a><a class="tile" href="/pending"><b>${table.rows.filter((r) => r.open).length}</b>People with work</a></div>
+${mostLate.length ? html`<p class="soft small" style="margin:10px 0 0">Most overdue: ${mostLate.map((r, i) => html`${i ? ', ' : ''}<a href="${tasksLink({ status: 'overdue', days: 'all', person: r.person })}">${r.person} ${r.overdue}</a>`)}</p>` : ''}</section>`;
+        // All people side by side.
+        const pct = (x) => (x === null ? '-' : `${x}%`);
+        const compareTable = html`<div class="title"><h2>Compare</h2><span class="soft small">${table.markWeek ? `mark: week of ${toShortDate(table.markWeek)}` : 'this ' + period}</span></div>
+<section class="card compare-card"><div class="table-wrap"><table class="compare"><thead><tr><th>Person</th><th class="n">Given</th><th class="n">Done</th><th class="n">On time</th><th class="n">Late</th><th class="n">Avg time</th><th class="n">Rework</th><th class="n">Pending</th><th class="n">Overdue</th>${table.markWeek ? html`<th class="n">Mark</th>` : ''}</tr></thead>
+<tbody>${table.rows.filter((r) => r.given || r.done || r.open || r.mark?.total).map((r) => html`<tr><th><a href="${yearly ? tasksLink({ ...shared, person: r.person }) : whoLink(period, d.since, r.person)}">${r.person}</a></th><td class="n">${r.given}</td><td class="n"><b>${r.done}</b></td><td class="n">${pct(r.onTimePct)}</td><td class="n ${r.late ? 'warn' : ''}">${r.late}</td><td class="n">${r.avgMs === null ? '-' : time(r.avgMs)}</td><td class="n ${r.rework ? 'warn' : ''}">${r.rework}</td><td class="n">${r.open}</td><td class="n ${r.overdue ? 'bad' : ''}">${r.overdue}</td>${table.markWeek ? html`<td class="n">${r.mark ? html`<b>${r.mark.total}</b>${r.mark.complete ? '' : '*'}` : '-'}</td>` : ''}</tr>`)}</tbody></table></div>
+${table.markWeek ? html`<p class="soft small" style="margin:8px 0 0">Mark out of ${TOTAL}. * the TL has not given every part yet.</p>` : ''}</section>`;
+        // One machine: each task on it in this time, how long it took and who did it.
+        const machineNames = new Set(all.map((t) => insights.machineName(t.area)));
+        const machine = machineNames.has(askedMachine) ? askedMachine : '';
+        const onMachine = machine ? all.filter((t) => t.status !== 'cancelled' && insights.machineName(t.area) === machine) : [];
+        const dayOf = (iso) => (iso ? toIsoDate(new Date(iso)) : null);
+        const inPeriod = (iso) => { const x = dayOf(iso); return Boolean(x) && x >= d.since && x <= d.today; };
+        const machineDone = onMachine.filter((t) => t.status === 'completed' && inPeriod(t.completed_at)).sort((a, b) => b.completed_at.localeCompare(a.completed_at));
+        const machineOpen = onMachine.filter((t) => t.status === 'pending').sort((a, b) => a.due_date.localeCompare(b.due_date));
+        const mRow = (t) => {
+            const done = t.status === 'completed';
+            const onTime = done && dayOf(t.completed_at) <= t.due_date;
+            const state = done ? html`<span class="pill ${onTime ? 'done' : 'done-late'}">${onTime ? 'On time' : 'Late'}</span>` : t.due_date < table.today ? html`<span class="pill overdue">Overdue</span>` : html`<span class="pill ${t.started_at ? 'started' : 'open'}">${t.started_at ? 'Working' : 'Pending'}</span>`;
+            const info = done ? [`${[t.assignee, ...(t.with || [])].join(' + ')}`, `C ${clock(t.completed_at)}`, `took ${time(taskMs(t))}`] : [t.assignee, t.started_at ? `S ${clock(t.started_at)}` : 'not started', `target ${toShortDate(t.due_date)}`];
+            return html`<li><a class="row dayrow k-${done ? 'done' : t.started_at ? 'started' : 'given'}" href="/task?id=${t.id}"><div><span class="two"><b>${taskNo(t)}</b><span class="pills">${t.rework_of || t.cameBack ? html`<span class="pill rework">Rework</span>` : ''}${state}</span></span><span class="dtext">${t.task_text}</span><small>${info.join(' · ')}</small></div></a></li>`;
+        };
+        const machineView = machine ? html`<section class="card person-day" id="machine"><div class="pd-head"><span class="sign">${icon('machines')}</span><div><b>${machine}</b><small>${machineDone.length} completed in this ${period} · ${machineOpen.length} pending now</small></div><a class="pd-more" href="${here()}#most">Close</a></div>
+${machineDone.length ? html`<h3 class="dayhead">Completed (${machineDone.length})</h3><ul class="list">${machineDone.map(mRow)}</ul>` : ''}${machineOpen.length ? html`<h3 class="dayhead">Pending now (${machineOpen.length})</h3><ul class="list">${machineOpen.map(mRow)}</ul>` : ''}</section>` : '';
+        const downloads = html`<div class="report-tools"><a class="button plain" href="${`/charts.csv?${new URLSearchParams({ days: period, at: d.since })}`}">${icon('go')}Excel</a><button class="plain" type="button" data-print>PDF / Print</button><script src="${PRINT_FILE}" defer></script></div>`;
 
         return view(html`<div class="head"><h1>Reports</h1></div>
 <nav class="chips" aria-label="Time">${Object.entries(insights.REPORT_PERIODS).map(([key, p]) => html`<a href="${go(key)}" ${current(key === period)}>${p.name}</a>`)}</nav>
 <nav class="pager" aria-label="Choose the ${period}"><a href="${go(period, d.previousAt)}" aria-label="Last ${period}">${icon('back')}</a><div><b>${d.name}</b><span class="soft small">${period === 'day' ? dayDate(d.since) : `${dayDate(d.since)} to ${dayDate(d.today)}`}</span></div>${d.nextAt ? html`<a href="${go(period, d.nextAt)}" aria-label="Next ${period}">${icon('go')}</a>` : html`<span></span>`}</nav>
 <section class="card sum"><div class="sum-top">${ring(d.onTimePct ?? 0, 'On time')}<div><span class="soft">Completed</span><b class="huge">${d.done}</b><span class="soft small">${compare}</span></div></div>
 <ul class="facts"><li><b>${d.given}</b>Given</li><li><b>${d.done - d.onTime}</b>Completed late</li><li><b>${d.avgMs === null ? '-' : time(d.avgMs)}</b>Average time</li></ul></section>
+${downloads}${nowCard}
 ${period === 'day' ? '' : html`<div class="charts">
 <section class="card"><h2>Given and completed</h2>${legend([[COLORS.given, 'Given'], [COLORS.done, 'Completed']])}${both}</section>
 <section class="card"><h2>On time and late</h2>${legend([[COLORS.done, 'On time'], [COLORS.late, 'Late']])}${times}</section></div>
 <details class="filters"><summary>Show the numbers</summary><table><tr><th>${yearly ? 'Month' : 'Day'}</th><th class="n">Given</th><th class="n">Completed</th><th class="n">On time</th><th class="n">Late</th></tr>
 ${d.bars.filter((x) => !x.future).map((x) => html`<tr><td>${rowName(x)}</td><td class="n">${x.given}</td><td class="n">${x.done}</td><td class="n">${x.onTime}</td><td class="n">${x.late}</td></tr>`)}</table></details>`}
 ${yearly ? '' : whoDidWhat(all, user, { period, from: d.since, to: addDays(d.today, 1) }, askedPerson)}
+${compareTable}
 ${d.done === 0 ? (period === 'day' ? '' : html`<div class="card none" style="margin-top:14px">Nothing completed in this time.</div>`) : html`<div class="title"><h2>Team</h2></div>${lines(d.persons, true, (person) => (yearly || person === OTHER_PERSON ? tasksLink({ ...shared, person }) : whoLink(period, d.since, person)))}
 ${categories.length > 1 ? html`<div class="title"><h2>Department</h2></div>${lines(categories, false, () => '/machines')}` : ''}
-<div class="title"><h2>Most work on</h2><a href="/machines">All machines</a></div>${lines(d.machines.slice(0, SHORT_LIST), false, (area) => tasksLink({ ...shared, area }))}`}
+<div class="title" id="most"><h2>Most work on</h2><a href="/machines">All machines</a></div>${machineView}${lines(d.machines.slice(0, SHORT_LIST), false, (name) => `${here({ machine: name })}#machine`)}`}
 <p class="soft small foot">Number and bar: tasks completed, green on time, orange late. A task counts for the team member who finished it, and for each one who did it with them (S and C). Time: from start (S) to finish (C); up to 12 hours in full (night and Sunday shift too), longer only office hours. Without S, a task that went over 8 pm or 8 am counts only office hours.</p>`, user, { active: 'reports', title: 'Reports' });
     }
 
@@ -1090,7 +1187,7 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
         }
         if (req.method === 'GET') {
             if (url.pathname === '/dashboard') return go('/'); // the old address
-            const pages = ['/', '/marks', '/more', '/history', '/pending', '/tasks', '/task', '/machines', '/charts', '/photo', '/whatsapp', '/pmt', '/sops', '/sop', '/work', '/push/latest'];
+            const pages = ['/', '/marks', '/more', '/history', '/pending', '/tasks', '/task', '/machines', '/charts', '/charts.csv', '/photo', '/whatsapp', '/pmt', '/sops', '/sop', '/work', '/push/latest'];
             if (!pages.includes(url.pathname)) return send(404, plainPage('Page not found'));
             if (!user) return send(200, loginPage());
             if (url.pathname === '/') return send(200, homePage(user));
@@ -1113,7 +1210,12 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
                 const work = workPage(user, url.searchParams.get('id'), url.searchParams.get('sop'));
                 return work ? send(200, work) : send(404, view('Task not found.', user));
             }
-            if (url.pathname === '/charts') return send(200, reportsPage(user, url.searchParams.get('days'), url.searchParams.get('at'), url.searchParams.get('person')));
+            if (url.pathname === '/charts.csv') {
+                const file = reportCsv(user, url.searchParams.get('days'), url.searchParams.get('at'));
+                res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${file.name}"`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+                return res.end(file.body);
+            }
+            if (url.pathname === '/charts') return send(200, reportsPage(user, url.searchParams.get('days'), url.searchParams.get('at'), url.searchParams.get('person'), url.searchParams.get('machine')));
             if (url.pathname === '/photo') return send(200, photoPage(user));
             if (url.pathname === '/whatsapp') {
                 const chat = whatsappPage(user, url.searchParams);

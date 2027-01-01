@@ -65,4 +65,11 @@ const PUSH_SCRIPT = `(function () {
 })();
 `;
 
-module.exports = { SERVICE_WORKER, PUSH_SCRIPT };
+// The button "PDF / Print" on the Reports page: the phone or computer saves it as a PDF.
+const PRINT_SCRIPT = `(function () {
+  var b = document.querySelector('[data-print]');
+  if (b) b.addEventListener('click', function () { window.print(); });
+})();
+`;
+
+module.exports = { SERVICE_WORKER, PUSH_SCRIPT, PRINT_SCRIPT };

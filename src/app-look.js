@@ -252,6 +252,17 @@ ul.plain { list-style: none; margin: 0; padding: 0; } ul.plain li { padding: 11p
 table { border-collapse: collapse; width: 100%; font-size: .88rem; } th { color: var(--soft); font-weight: 500; }
 th, td { text-align: left; padding: 9px 8px 9px 0; border-bottom: 1px solid var(--line); } td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .photo-wrap { overflow-x: auto; border-radius: 12px; }
+.report-tools { display: flex; gap: 8px; margin: 0 0 12px; } .report-tools .button, .report-tools button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 11px 12px; font-size: .92rem; }
+.report-tools .button.plain { background: var(--card2); color: var(--text); } .report-tools svg { width: 18px; height: 18px; transform: rotate(90deg); }
+.now-card { margin-bottom: 12px; } .now-card a { color: var(--text); }
+.table-wrap { overflow-x: auto; margin: -4px -4px 0; padding: 0 4px; }
+table.compare { font-size: .84rem; white-space: nowrap; } table.compare th:first-child { position: sticky; left: 0; background: #1a1a1d; padding-right: 12px; color: var(--text); font-weight: 600; } table.compare thead th { font-size: .74rem; }
+table.compare td.warn { color: var(--warn); } table.compare td.bad { color: var(--red-text); font-weight: 700; }
+@media print {
+  body, .app { background: #fff !important; color: #000 !important; } .bar, .side, .tabbar, .chips, .report-tools, .pager a, nav.menu, .foot + *, .filters summary::after { display: none !important; }
+  .card, .list, .task, .tile { background: #fff !important; box-shadow: none !important; border: 1px solid #ccc; break-inside: avoid; } * { color: #000 !important; } table.compare th:first-child { background: #fff; }
+  details.filters > *:not(summary) { display: block; }
+}
 ${CHART_STYLE}
 ${PHOTO_STYLE}
 
