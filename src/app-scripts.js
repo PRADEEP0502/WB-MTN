@@ -41,14 +41,15 @@ const PUSH_SCRIPT = `(function () {
     for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
     return out;
   }
-  function on() { btn.textContent = 'Notifications are on'; btn.disabled = true; say('When you send S for a task, a notification opens its SOP.'); }
+  var onHome = card && card.getAttribute('data-hide-when-on');
+  function on() { btn.textContent = 'Notifications are on'; btn.disabled = true; say('When you send S for a task, a notification opens its SOP.'); if (onHome) setTimeout(function () { card.remove(); }, 1500); }
   function send(sub) {
     return fetch('/push/subscribe', { method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'sub=' + encodeURIComponent(JSON.stringify(sub)) });
   }
   navigator.serviceWorker.register('/sw.js').then(function (reg) {
     return reg.pushManager.getSubscription().then(function (sub) {
-      if (sub && Notification.permission === 'granted') send(sub).then(function (r) { if (r.ok) { if (card && card.getAttribute('data-hide-when-on')) card.hidden = true; else on(); } });
+      if (sub && Notification.permission === 'granted') send(sub).then(function (r) { if (r.ok) { if (onHome) card.remove(); else on(); } });
     });
   }).catch(function () {});
   btn.addEventListener('click', function () {
