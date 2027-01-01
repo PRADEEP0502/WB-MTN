@@ -3,8 +3,10 @@
 const cron = require('node-cron');
 const { loadPmtProjects, loadPmtGroups, loadDefaultPerson, loadTodoistAssignee, loadPendingPhoto, loadToken, loadGemini, loadAreaProject, loadSenderNames, loadSenderPlaces, loadGroupIds, loadPeople } = require('./config');
 const { parseAreas } = require('./areas');
-const { openDb, saveAreas, savePmt } = require('./db');
-const { pmtAreas, pmtChecklist } = require('./pmt');
+const { openDb, saveAreas, savePmt, readPmt } = require('./db');
+const { pmtAreas, pmtChecklist, pmtChecksOn } = require('./pmt');
+const { toIsoDate } = require('./parse');
+const { addDays } = require('./marks');
 const { createExporter } = require('./pmi-export');
 const { createTodoist } = require('./todoist');
 const { createTracker } = require('./tracker');
@@ -65,6 +67,12 @@ async function main() {
     // PMT projects: their machines (for work from the PMT group) and the checklist
     // for the app. Read every 15 minutes, so a check done in Todoist shows soon.
     const pmtProjectIds = loadPmtProjects();
+    // Todoist people: our person for a Todoist uid (config.json "todoist"), and
+    // the names of the project members.
+    const personUid = new Map();
+    const memberNames = new Map();
+    const nameOfUid = (uid) => [...personUid].find(([, id]) => String(id) === String(uid))?.[0] || memberNames.get(String(uid)) || null;
+    let pmtMembersRead = false;
     let pmtAreaList = [];
     let pmtProjectList = [];
     async function loadPmt() {
@@ -75,9 +83,16 @@ async function main() {
             const tasks = new Map();
             for (const p of pmtProjectList) tasks.set(String(p.id), await todoist.listTasks(p.id));
             pmtAreaList = pmtProjectList.flatMap((p) => pmtAreas(p, tasks.get(String(p.id)), sections));
+            // Who a check is assigned to: the PMT project members, read once.
+            if (!pmtMembersRead) {
+                for (const p of pmtProjectList) {
+                    for (const m of await todoist.listCollaborators(p.id)) if (!memberNames.has(String(m.id))) memberNames.set(String(m.id), m.name);
+                }
+                pmtMembersRead = true;
+            }
             const file = openDb();
             try {
-                savePmt(file, pmtChecklist(pmtProjectList, (id) => tasks.get(String(id)), sections));
+                savePmt(file, pmtChecklist(pmtProjectList, (id) => tasks.get(String(id)), sections, nameOfUid));
             } finally {
                 file.close();
             }
@@ -85,8 +100,6 @@ async function main() {
             console.error('[Error] Could not read PMT from Todoist:', error.message);
         }
     }
-    await loadPmt();
-    if (pmtProjectIds.length) console.log(`PMT projects: ${pmtProjectList.map((p) => p.name).join(', ')} (${pmtAreaList.length} machines)`);
     // Work from the PMT group with no machine goes to this project: the one for
     // common work, else the first.
     const pmtHome = () => (pmtProjectList.find((p) => /common/i.test(p.name)) || pmtProjectList[0])?.id || null;
@@ -95,8 +108,6 @@ async function main() {
     // person who must do it ("todoist" in config.json: their Gmail or Todoist name).
     // "todoist" is also used to import tasks assigned to a person by hand in Todoist.
     let assignee = null;
-    const personUid = new Map();
-    const memberNames = new Map();
     const assigneeName = loadTodoistAssignee();
     if (areaProject && (assigneeName || people.some((p) => p.todoist))) {
         try {
@@ -122,6 +133,9 @@ async function main() {
         }
     }
 
+    // After the Todoist people are known, so a check shows our name for its person.
+    await loadPmt();
+    if (pmtProjectIds.length) console.log(`PMT projects: ${pmtProjectList.map((p) => p.name).join(', ')} (${pmtAreaList.length} machines)`);
     const db = openDb();
     const exportTasks = createExporter({ db, people, groupIds });
     const client = createClient();
@@ -383,6 +397,7 @@ async function main() {
                 allowPhotoTo(id);
                 return createPendingPhoto({
                     client, db, groupId: id, groupIds, pmtGroups: photo.pmtGroups, only: (t) => pmt.has(t.group_id), title: PMT_TITLE,
+                    checks: (at) => pmtChecksOn(readPmt(db), addDays(toIsoDate(at), 1)),
                     linkPhoto: (messageId, at, tasks) => tracker.linkPhoto(id, messageId, at, tasks),
                 });
             }),

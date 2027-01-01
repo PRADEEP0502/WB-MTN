@@ -20,9 +20,10 @@ function shortProjectName(name) {
 }
 
 // The checklist for the app: { projects: [{ name, machines: [{ name, section,
-// items: [{ text, due, every }] }] }] }. Tasks that are not under a header are
+// items: [{ text, due, every, who }] }] }] }. who: the person it is assigned to
+// in Todoist (nameOf(uid)), or null. Tasks that are not under a header are
 // a machine of their own, called "Other".
-function pmtChecklist(projects, tasksOf, sections) {
+function pmtChecklist(projects, tasksOf, sections, nameOf = () => null) {
     return {
         projects: projects.map((project) => {
             const tasks = tasksOf(project.id) || [];
@@ -32,6 +33,7 @@ function pmtChecklist(projects, tasksOf, sections) {
                 text: String(t.content).replace(/^\d{1,2}\.\d{1,2}\.\d{2,4}[\s,]+/, '').trim(),
                 due: t.due?.date ? String(t.due.date).slice(0, 10) : null,
                 every: t.due?.is_recurring ? t.due.string : '',
+                who: t.responsible_uid ? nameOf(String(t.responsible_uid)) || null : null,
             });
             const machines = headers.map((h) => ({
                 name: areaName(h.content),
@@ -52,4 +54,13 @@ function pmtCounts(items, today) {
     return { overdue, dueToday, ok: items.length - overdue - dueToday, all: items.length };
 }
 
-module.exports = { pmtAreas, pmtChecklist, pmtCounts, shortProjectName };
+// The checks due on one day ('YYYY-MM-DD'), for the PMT Report:
+// [{ who, text, machine, project, due }], by person, then machine.
+function pmtChecksOn(list, day) {
+    return (list?.projects || []).flatMap((p) => p.machines.flatMap((m) => m.items
+        .filter((i) => i.due === day)
+        .map((i) => ({ who: i.who || null, text: i.text, machine: m.name === 'Other' ? '' : m.name, project: p.name, due: i.due }))))
+        .sort((a, b) => String(a.who || '~').localeCompare(String(b.who || '~')) || a.machine.localeCompare(b.machine));
+}
+
+module.exports = { pmtAreas, pmtChecklist, pmtCounts, pmtChecksOn, shortProjectName };

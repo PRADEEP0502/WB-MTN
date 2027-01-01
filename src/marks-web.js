@@ -13,7 +13,7 @@ const { buildDashboard, RECENT_DAYS } = require('./dashboard');
 const insights = require('./insights');
 const { barChart } = require('./charts');
 const { photoCard, R7_TITLE, PMT_TITLE, timeLabel } = require('./pending-photo');
-const { pmtCounts } = require('./pmt');
+const { pmtCounts, pmtChecksOn } = require('./pmt');
 const look = require('./app-look');
 const { creditTasks, teamMember, OTHER_PERSON } = require('./credit');
 const { findSop } = require('./sop');
@@ -899,7 +899,7 @@ ${photo ? html`<section class="card photo-next"><span class="sign photo">${icon(
 <div class="title"><h2>${R7_TITLE} now</h2><span class="soft small">${r7.length} pending</span></div>
 <div class="photo-wrap">${new Html(photoCard(r7, at))}</div>
 ${apart ? html`<div class="title"><h2>${PMT_TITLE} now</h2><span class="soft small">${pmtList.length} pending</span></div>
-<div class="photo-wrap">${new Html(photoCard(pmtList, at, PMT_TITLE))}</div>` : ''}
+<div class="photo-wrap">${new Html(photoCard(pmtList, at, PMT_TITLE, pmtChecksOn(readPmt(), addDays(toIsoDate(at), 1))))}</div>` : ''}
 <p class="soft small foot">This page only shows the photo. The bot sends it at the time above.</p>`, user, { active: 'photo', title: 'Pending photo', refresh: 60, back: MORE });
     }
 
