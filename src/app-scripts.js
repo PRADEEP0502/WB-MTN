@@ -22,10 +22,11 @@ self.addEventListener('notificationclick', function (e) {
 });
 `;
 
-// The button "Turn on notifications" (More page): <button id="push" data-key="...">.
+// The button "Turn on notifications" (More page, and on top of the home page until this phone has them): <button id="push" data-key="...">.
 const PUSH_SCRIPT = `(function () {
   var btn = document.getElementById('push');
   var note = document.getElementById('push-note');
+  var card = document.getElementById('notify');
   if (!btn || !note) return;
   function say(t) { note.textContent = t; }
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
@@ -47,7 +48,7 @@ const PUSH_SCRIPT = `(function () {
   }
   navigator.serviceWorker.register('/sw.js').then(function (reg) {
     return reg.pushManager.getSubscription().then(function (sub) {
-      if (sub && Notification.permission === 'granted') send(sub).then(function (r) { if (r.ok) on(); });
+      if (sub && Notification.permission === 'granted') send(sub).then(function (r) { if (r.ok) { if (card && card.getAttribute('data-hide-when-on')) card.hidden = true; else on(); } });
     });
   }).catch(function () {});
   btn.addEventListener('click', function () {

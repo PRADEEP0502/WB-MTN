@@ -108,6 +108,7 @@ test('app: SOP, ticks, complete only with every step ticked, notifications', asy
     const latest = JSON.parse((await vt.get('/push/latest'))[1]);
     assert.deepEqual([latest.title, latest.url], ['41 started: open the SOP', '/work?id=41']);
     assert.match((await vt.get('/more'))[1], /id="push" data-key="/);
+    assert.match((await vt.get('/'))[1], /data-hide-when-on="1"[\s\S]*id="push" data-key="/); // on top of the home page too
     const sw = await fetch(`${base}/sw.js`);
     assert.match(await sw.text(), /showNotification/);
 });

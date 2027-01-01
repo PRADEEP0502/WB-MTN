@@ -373,7 +373,11 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
 <div class="tasks">${list.slice(0, SHORT_LIST).map(taskCard)}</div></section>`);
         const teamRows = d.rows.filter((r) => ![user, OTHER_PERSON].includes(r.person) || r.open + r.doneWeek > 0);
 
+        // Notifications not on for this phone: the button is on top. The script
+        // hides it when this phone already has them.
+        const notify = pushKeys ? html`<section class="card notify" id="notify" data-hide-when-on="1"><b>Turn on notifications</b><p class="soft small" id="push-note">When you send S for a task, your phone shows it, and its SOP opens.</p><button id="push" data-key="${pushKeys.publicKey}">Turn on notifications</button><script src="${PUSH_FILE}" defer></script></section>` : '';
         return view(html`<div class="head"><p class="soft" style="margin:0 0 2px">Good ${part}</p><h1>${user}</h1></div>
+${notify}
 <a class="hero" href="${openLink}"><span class="hero-in"><span>Pending tasks<b>${t.open}</b></span>${t.onTimePct === null ? '' : ring(t.onTimePct, 'On time')}</span><small>${under}${icon('go')}</small></a>
 <div class="tiles">${tile(overdueLink, t.overdue, 'Overdue', t.overdue ? 'alert' : '')}${tile(t.dueToday ? '#today' : openLink, t.dueToday, 'Target today')}
 ${tile(t.doneToday ? '#completed' : doneLink, t.doneToday, 'Completed today', t.doneToday ? 'ok' : '')}${tile('/charts', t.doneWeek, 'Completed this week')}</div>
