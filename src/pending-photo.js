@@ -193,4 +193,4 @@ function createPendingPhoto({ client, db, groupId, groupIds = [groupId], pmtGrou
     };
 }
 
-module.exports = { buildPendingHtml, photoCard, photoCaption, isPhotoCaption, PHOTO_STYLE, createPendingPhoto, R7_TITLE, PMT_TITLE };
+module.exports = { buildPendingHtml, photoCard, photoCaption, isPhotoCaption, PHOTO_STYLE, createPendingPhoto, R7_TITLE, PMT_TITLE, timeLabel };

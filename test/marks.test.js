@@ -135,8 +135,8 @@ test('the web page', async (t) => {
     const vtHistory = (await boss.get('/history?person=VT'))[1];
     assert.match(vtHistory, /secret reason/);
     // The work VT started and completed, newest first.
-    assert.match(vtHistory, /04 · overdue<\/span><small><b>Started<\/b> 16\.12\.26 09:00 · 6T machine[\s\S]*<b>Completed<\/b> 14\.12\.26 19:00/);
-    assert.match((await boss.get('/'))[1], /Working now: 1[\s\S]*pill started[\s\S]*09:00 by VT/);
+    assert.match(vtHistory, /04 · overdue<\/span><small><b>Started<\/b> 16\.12\.26 9:00 AM · 6T machine[\s\S]*<b>Completed<\/b> 14\.12\.26 7:00 PM/);
+    assert.match((await boss.get('/'))[1], /Working now: 1[\s\S]*pill started[\s\S]*9:00 AM by VT/);
 
     // MD and Admin see everybody and both marks, but give no marks.
     for (const name of ['CHIEF', 'ADMIN']) {

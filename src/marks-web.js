@@ -12,7 +12,7 @@ const { weekWork, weekScore, openWeeks, addDays, MAX_MARK, PARTS, TOTAL } = requ
 const { buildDashboard, RECENT_DAYS } = require('./dashboard');
 const insights = require('./insights');
 const { barChart } = require('./charts');
-const { photoCard, R7_TITLE, PMT_TITLE } = require('./pending-photo');
+const { photoCard, R7_TITLE, PMT_TITLE, timeLabel } = require('./pending-photo');
 const { pmtCounts } = require('./pmt');
 const look = require('./app-look');
 const { creditTasks, teamMember, OTHER_PERSON } = require('./credit');
@@ -337,7 +337,8 @@ ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and n
 
     const memberOf = (name) => teamMember(name, workers());
     // "08:58" today, else "20.12 08:58".
-    const clock = (iso) => (toIsoDate(new Date(iso)) === toIsoDate(now()) ? when(iso).slice(-5) : when(iso).slice(0, 5) + when(iso).slice(-6));
+    // Today: "9:00 AM"; another day: "16.12 9:00 AM".
+    const clock = (iso) => { const d = new Date(iso); return toIsoDate(d) === toIsoDate(now()) ? timeLabel(d) : `${toShortDate(toIsoDate(d)).slice(0, 5)} ${timeLabel(d)}`; };
 
     function taskCard(t) {
         const today = toIsoDate(now());
@@ -498,7 +499,7 @@ ${kinds.map((k) => markView(k === 'TL' ? 'TL mark' : person === user ? 'My mark'
     const when = (iso) => {
         if (!iso) return '-';
         const d = new Date(iso);
-        return `${toShortDate(toIsoDate(d))} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        return `${toShortDate(toIsoDate(d))} ${timeLabel(d)}`; // 01.01.27 8:56 AM
     };
     const tasksLink = (params) => `/tasks?${new URLSearchParams(params)}`;
 
@@ -792,7 +793,7 @@ ${categories.length > 1 ? html`<div class="title"><h2>Department</h2></div>${lin
         if (!next) return '-';
         const date = toIsoDate(next);
         const day = date === toIsoDate(at) ? 'Today' : date === addDays(toIsoDate(at), 1) ? 'Tomorrow' : toShortDate(date);
-        return `${day} at ${when(next.toISOString()).slice(9)}`;
+        return `${day} at ${timeLabel(next)}`;
     };
 
     function photoPage(user) {

@@ -199,7 +199,7 @@ function createVoiceReader({ apiKey, model = DEFAULT_MODEL, words = [], people, 
         const now = Date.now();
         if (models.some((m) => (restUntil.get(m) || 0) <= now)) return;
         const retryAt = Math.min(...models.map((m) => restUntil.get(m)));
-        const at = new Date(retryAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        const at = new Date(retryAt).toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
         const error = new Error(`Gemini free limit is over for today, it opens again at ${at}`);
         throw Object.assign(error, { status: 429, retryAt });
     }

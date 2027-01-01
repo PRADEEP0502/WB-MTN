@@ -3,7 +3,7 @@
 const { formatDuration, toIsoDate, taskMs } = require('./parse');
 
 const formatTime = (iso) =>
-    new Date(iso).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' });
+    new Date(iso).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short', hour12: true }).toUpperCase();
 
 // today is a local YYYY-MM-DD date.
 function buildReport(db, today) {

@@ -683,7 +683,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
         } catch (error) {
             if (Date.now() - sentAt > VOICE_MAX_AGE) {
                 sql.voiceStatus.run('failed', groupId, messageId);
-                const when = sentAt.toLocaleString('en-GB');
+                const when = sentAt.toLocaleString('en-GB', { hour12: true }).toUpperCase();
                 log(`[Voice] Gave up on a message from ${voice.sender}, ${when}: ${error.message}`);
                 return;
             }
@@ -965,7 +965,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
 
     function logOverdue(now = new Date()) {
         const tasks = sql.overdue.all(toIsoDate(now));
-        log(`[${now.toLocaleString('en-GB')}] Overdue tasks: ${tasks.length}`);
+        log(`[${now.toLocaleString('en-GB', { hour12: true }).toUpperCase()}] Overdue tasks: ${tasks.length}`);
         for (const t of tasks) {
             log(`   ${t.assignee}: ${t.task_text} (target ${toShortDate(t.due_date)})`);
         }
@@ -973,7 +973,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
         if (waiting.length > 0) log(`Voice messages that need an @name reply: ${waiting.length}`);
         for (const v of waiting) {
             const words = JSON.parse(v.answer).transcript.slice(0, 80);
-            log(`   ${v.sender}, ${new Date(v.sent_at).toLocaleString('en-GB')}: ${words}`);
+            log(`   ${v.sender}, ${new Date(v.sent_at).toLocaleString('en-GB', { hour12: true }).toUpperCase()}: ${words}`);
         }
     }
 
