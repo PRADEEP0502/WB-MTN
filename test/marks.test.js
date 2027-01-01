@@ -215,6 +215,12 @@ test('the web page', async (t) => {
     assert.match(year, /This year/);
     assert.match(year, /Dec: Given 5, Completed 3/);
     assert.equal((await boss.get('/charts?days=constructor'))[0], 200);
+    // One day, person by person: what each one completed, started and was given.
+    const [, monday] = await boss.get('/charts?days=day&at=2026-12-14');
+    assert.match(monday, /Who did what[\s\S]*<b>VT<\/b><small>2 completed<\/small>[\s\S]*Completed \(2\)[\s\S]*Late<\/span>[\s\S]*from last week, late[\s\S]*took[\s\S]*On time<\/span>[\s\S]*>on time</);
+    assert.match(monday, /Nothing on this day: BOSS/);
+    const [, today] = await boss.get('/charts?days=day&at=2026-12-16&person=VT');
+    assert.match(today, /1 started · 1 not started[\s\S]*Started \(1\)[\s\S]*overdue[\s\S]*so far[\s\S]*Given, not started \(1\)[\s\S]*open &#60;b&#62;/);
     assert.equal(charts.includes('<script'), false);
     const [, photoPage] = await boss.get('/photo');
     assert.match(photoPage, /PENDING_PHOTO_GROUP is empty/);

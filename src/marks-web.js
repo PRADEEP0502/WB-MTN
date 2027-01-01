@@ -750,8 +750,55 @@ ${opened.map((g) => html`<section id="${id(g.category)}"><div class="title"><h2>
 ${opened.length ? html`<p class="soft small foot">Most pending work first. Press a machine to see its tasks.</p>` : ''}`, user, { active: 'machines', title: 'Machines' });
     }
 
-    function reportsPage(user, askedPeriod, at) {
-        const d = insights.reportData(readTasks(), peopleOf(user), now(), askedPeriod, readAreas(), at);
+    // One day, person by person: what each one completed, started and was given,
+    // one line for each task. Nobody on the list did nothing that day.
+    function dayByPerson(all, user, day, asked) {
+        const dayOf = (iso) => (iso ? toIsoDate(new Date(iso)) : null);
+        const people = peopleOf(user).filter((p) => p !== OTHER_PERSON);
+        const starters = (t) => [t.started_by, ...helpersOf(t)].map(memberOf).filter(Boolean);
+        const rows = people.map((person) => {
+            const done = all.filter((t) => t.status === 'completed' && dayOf(t.completed_at) === day && (t.assignee === person || (t.with || []).includes(person)))
+                .sort((a, b) => a.completed_at.localeCompare(b.completed_at));
+            const seen = new Set(done.map((t) => t.id));
+            const started = all.filter((t) => !seen.has(t.id) && t.status !== 'cancelled' && dayOf(t.started_at) === day && starters(t).includes(person))
+                .sort((a, b) => a.started_at.localeCompare(b.started_at));
+            started.forEach((t) => seen.add(t.id));
+            const given = all.filter((t) => !seen.has(t.id) && t.status === 'pending' && !t.started_at && dayOf(t.assigned_at) === day && t.assignee === person)
+                .sort((a, b) => a.assigned_at.localeCompare(b.assigned_at));
+            return { person, done, started, given, count: done.length + started.length + given.length };
+        });
+        const busy = rows.filter((r) => r.count > 0).sort((a, b) => b.done.length - a.done.length || b.count - a.count || a.person.localeCompare(b.person));
+        const idle = rows.filter((r) => r.count === 0).map((r) => r.person);
+        const pick = busy.some((r) => r.person === asked) ? asked : '';
+        const link = (person) => `/charts?days=day&at=${day}${person ? `&person=${encodeURIComponent(person)}` : ''}#who`;
+        const at = (iso) => timeLabel(new Date(iso));
+        const line = (t, kind, person) => {
+            const others = [t.assignee, ...(t.with || [])].filter((p) => p !== person);
+            const onTime = kind === 'done' && dayOf(t.completed_at) <= t.due_date;
+            const state = kind === 'done' ? html`<span class="pill ${onTime ? 'done' : 'done-late'}">${onTime ? 'On time' : 'Late'}</span>`
+                : kind === 'started' ? html`<span class="pill started">${t.status === 'completed' ? `Completed ${toShortDate(dayOf(t.completed_at)).slice(0, 5)}` : 'Working'}</span>`
+                : html`<span class="pill open">Not started</span>`;
+            const times = kind === 'done'
+                ? [t.started_at ? `S ${dayOf(t.started_at) === day ? at(t.started_at) : clock(t.started_at)}` : 'No S', `C ${at(t.completed_at)}`, `took ${time(taskMs(t))}`]
+                : kind === 'started' ? [`S ${at(t.started_at)}`, t.status === 'completed' ? `took ${time(taskMs(t))}` : `${time(taskMs({ ...t, completed_at: now().toISOString() }))} so far`, `target ${toShortDate(t.due_date)}`]
+                : [`given ${at(t.assigned_at)}`, `target ${toShortDate(t.due_date)}`];
+            if (others.length) times.push(`with ${others.join(', ')}`);
+            return html`<li><a class="row dayrow k-${kind}" href="/task?id=${t.id}"><div><span class="two"><b>${taskNo(t)}${t.area ? html`<span class="soft"> · ${insights.machineName(t.area)}</span>` : ''}</b><span class="pills">${pmtPill(t)}${t.rework_of || t.cameBack ? html`<span class="pill rework">Rework</span>` : ''}${state}</span></span>
+<span class="dtext">${t.task_text}</span><small>${times.join(' · ')}</small></div></a></li>`;
+        };
+        const part = (name, list, kind, person) => (list.length ? html`<h3 class="dayhead">${name} (${list.length})</h3><ul class="list">${list.map((t) => line(t, kind, person))}</ul>` : '');
+        const shown = pick ? busy.filter((r) => r.person === pick) : busy;
+        return html`<div class="title" id="who"><h2>Who did what</h2><span class="soft small">${busy.length} of ${people.length} people</span></div>
+${busy.length > 1 ? html`<nav class="chips" aria-label="Person"><a href="${link('')}" ${current(!pick)}>Everybody</a>${busy.map((r) => html`<a href="${link(r.person)}" ${current(r.person === pick)}>${r.person} <b>${r.done.length}</b></a>`)}</nav>` : ''}
+${busy.length === 0 ? html`<div class="card none">Nobody completed, started or was given a task on this day.</div>` : ''}
+${shown.map((r) => html`<section class="card person-day"><div class="pd-head">${avatar(r.person)}<div><b>${r.person}</b><small>${[`${r.done.length} completed`, r.started.length && `${r.started.length} started`, r.given.length && `${r.given.length} not started`].filter(Boolean).join(' · ')}</small></div></div>
+${part('Completed', r.done, 'done', r.person)}${part('Started', r.started, 'started', r.person)}${part('Given, not started', r.given, 'given', r.person)}</section>`)}
+${!pick && idle.length ? html`<p class="soft small">Nothing on this day: ${idle.join(', ')}</p>` : ''}`;
+    }
+
+    function reportsPage(user, askedPeriod, at, askedPerson) {
+        const all = readTasks();
+        const d = insights.reportData(all, peopleOf(user), now(), askedPeriod, readAreas(), at);
         const { period } = d;
         const yearly = period === 'year';
         const COLORS = { given: '#3987e5', done: '#199e70', late: '#d95926' };
@@ -793,8 +840,7 @@ ${period === 'day' ? '' : html`<div class="charts">
 <section class="card"><h2>On time and late</h2>${legend([[COLORS.done, 'On time'], [COLORS.late, 'Late']])}${times}</section></div>
 <details class="filters"><summary>Show the numbers</summary><table><tr><th>${yearly ? 'Month' : 'Day'}</th><th class="n">Given</th><th class="n">Completed</th><th class="n">On time</th><th class="n">Late</th></tr>
 ${d.bars.filter((x) => !x.future).map((x) => html`<tr><td>${rowName(x)}</td><td class="n">${x.given}</td><td class="n">${x.done}</td><td class="n">${x.onTime}</td><td class="n">${x.late}</td></tr>`)}</table></details>`}
-${period === 'day' ? html`<div class="title"><h2>Completed (${d.doneList.length})</h2></div>${d.doneList.length ? html`<div class="tasks">${d.doneList.map(taskCard)}</div>` : html`<div class="card none">Nothing completed on this day.</div>`}
-${d.openList.length ? html`<div class="title"><h2>Given, not done yet (${d.openList.length})</h2></div><div class="tasks">${d.openList.map(taskCard)}</div>` : ''}` : ''}
+${period === 'day' ? dayByPerson(all, user, d.since, askedPerson) : ''}
 ${d.done === 0 ? (period === 'day' ? '' : html`<div class="card none" style="margin-top:14px">Nothing completed in this time.</div>`) : html`<div class="title"><h2>Team</h2></div>${lines(d.persons, true, (person) => tasksLink({ ...shared, person }))}
 ${categories.length > 1 ? html`<div class="title"><h2>Department</h2></div>${lines(categories, false, () => '/machines')}` : ''}
 <div class="title"><h2>Most work on</h2><a href="/machines">All machines</a></div>${lines(d.machines.slice(0, SHORT_LIST), false, (area) => tasksLink({ ...shared, area }))}`}
@@ -1043,7 +1089,7 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
                 const work = workPage(user, url.searchParams.get('id'), url.searchParams.get('sop'));
                 return work ? send(200, work) : send(404, view('Task not found.', user));
             }
-            if (url.pathname === '/charts') return send(200, reportsPage(user, url.searchParams.get('days'), url.searchParams.get('at')));
+            if (url.pathname === '/charts') return send(200, reportsPage(user, url.searchParams.get('days'), url.searchParams.get('at'), url.searchParams.get('person')));
             if (url.pathname === '/photo') return send(200, photoPage(user));
             if (url.pathname === '/whatsapp') {
                 const chat = whatsappPage(user, url.searchParams);
