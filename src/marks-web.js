@@ -490,8 +490,8 @@ ${people.map((person) => {
     }
 
     // A team member sees only their own marks. The TL, the MD and the Admin see both.
-    // fromDay: opened from the Reports page of that day; back goes there.
-    function historyPage(user, person, fromDay) {
+    // fromDay: opened from the Reports page of that day (and fromPeriod); back goes there.
+    function historyPage(user, person, fromDay, fromPeriod = 'day') {
         const isTl = team.get(person)?.tl === user || (seesAll(user) && team.has(person));
         if (!isTl && person !== user) return null;
         const weeks = marks.partsOf(person);
@@ -532,7 +532,7 @@ ${oldWeeks.length === 0 ? '' : html`<div class="title"><h2>Older marks (1 to ${M
 ${kinds.map((k) => markView(k === 'TL' ? 'TL mark' : person === user ? 'My mark' : 'Own mark (TM)', old[w][k]))}</section>`)}`}`, user, {
             active: fromDay ? 'reports' : person === user ? 'history' : 'marks',
             title,
-            back: fromDay ? { href: `/charts?days=day&at=${fromDay}#who`, name: 'Reports' } : person === user ? MORE : { href: '/marks', name: 'Marks' },
+            back: fromDay ? { href: whoLink(fromPeriod, fromDay, ''), name: 'Reports' } : person === user ? MORE : { href: '/marks', name: 'Marks' },
         });
     }
 
@@ -764,28 +764,36 @@ ${opened.map((g) => html`<section id="${id(g.category)}"><div class="title"><h2>
 ${opened.length ? html`<p class="soft small foot">Most pending work first. Press a machine to see its tasks.</p>` : ''}`, user, { active: 'machines', title: 'Machines' });
     }
 
-    // One day, person by person: what each one completed, started and was given,
-    // one line for each task. Nobody on the list did nothing that day.
-    function dayByPerson(all, user, day, asked) {
+    // One day, week or month, person by person: what each one completed, started
+    // and was given, one line for each task. from: the first day, to: the day
+    // after the last. A week or a month lists the tasks of the person picked.
+    const whoLink = (period, from, person) => `/charts?days=${period}&at=${from}${person ? `&person=${encodeURIComponent(person)}` : ''}#who`;
+    function whoDidWhat(all, user, { period, from, to }, asked) {
+        const oneDay = period === 'day';
+        const day = from;
         const dayOf = (iso) => (iso ? toIsoDate(new Date(iso)) : null);
+        const inside = (iso) => { const d = dayOf(iso); return Boolean(d) && d >= from && d < to; };
+        const span = oneDay ? 'day' : period;
+        const inSpan = oneDay ? 'on this day' : `in this ${period}`;
         const people = peopleOf(user).filter((p) => p !== OTHER_PERSON);
         const starters = (t) => [t.started_by, ...helpersOf(t)].map(memberOf).filter(Boolean);
         const rows = people.map((person) => {
-            const done = all.filter((t) => t.status === 'completed' && dayOf(t.completed_at) === day && (t.assignee === person || (t.with || []).includes(person)))
+            const done = all.filter((t) => t.status === 'completed' && inside(t.completed_at) && (t.assignee === person || (t.with || []).includes(person)))
                 .sort((a, b) => a.completed_at.localeCompare(b.completed_at));
             const seen = new Set(done.map((t) => t.id));
-            const started = all.filter((t) => !seen.has(t.id) && t.status !== 'cancelled' && dayOf(t.started_at) === day && starters(t).includes(person))
+            const started = all.filter((t) => !seen.has(t.id) && t.status !== 'cancelled' && inside(t.started_at) && starters(t).includes(person))
                 .sort((a, b) => a.started_at.localeCompare(b.started_at));
             started.forEach((t) => seen.add(t.id));
-            const given = all.filter((t) => !seen.has(t.id) && t.status === 'pending' && !t.started_at && dayOf(t.assigned_at) === day && t.assignee === person)
+            const given = all.filter((t) => !seen.has(t.id) && t.status === 'pending' && !t.started_at && inside(t.assigned_at) && t.assignee === person)
                 .sort((a, b) => a.assigned_at.localeCompare(b.assigned_at));
             return { person, done, started, given, count: done.length + started.length + given.length };
         });
         const busy = rows.filter((r) => r.count > 0).sort((a, b) => b.done.length - a.done.length || b.count - a.count || a.person.localeCompare(b.person));
         const idle = rows.filter((r) => r.count === 0).map((r) => r.person);
         const pick = busy.some((r) => r.person === asked) ? asked : '';
-        const link = (person) => `/charts?days=day&at=${day}${person ? `&person=${encodeURIComponent(person)}` : ''}#who`;
-        const at = (iso) => timeLabel(new Date(iso));
+        const link = (person) => whoLink(period, from, person);
+        // One day: "9:00 AM"; a week or a month: "16.12 9:00 AM".
+        const at = (iso) => (oneDay ? timeLabel(new Date(iso)) : `${toShortDate(dayOf(iso)).slice(0, 5)} ${timeLabel(new Date(iso))}`);
         const line = (t, kind, person) => {
             const others = [t.assignee, ...(t.with || [])].filter((p) => p !== person);
             const onTime = kind === 'done' && dayOf(t.completed_at) <= t.due_date;
@@ -793,7 +801,7 @@ ${opened.length ? html`<p class="soft small foot">Most pending work first. Press
                 : kind === 'started' ? html`<span class="pill started">${t.status === 'completed' ? `Completed ${toShortDate(dayOf(t.completed_at)).slice(0, 5)}` : 'Working'}</span>`
                 : html`<span class="pill open">Not started</span>`;
             const times = kind === 'done'
-                ? [t.started_at ? `S ${dayOf(t.started_at) === day ? at(t.started_at) : clock(t.started_at)}` : 'No S', `C ${at(t.completed_at)}`, `took ${time(taskMs(t))}`]
+                ? [t.started_at ? `S ${inside(t.started_at) ? at(t.started_at) : clock(t.started_at)}` : 'No S', `C ${at(t.completed_at)}`, `took ${time(taskMs(t))}`]
                 : kind === 'started' ? [`S ${at(t.started_at)}`, t.status === 'completed' ? `took ${time(taskMs(t))}` : `${time(taskMs({ ...t, completed_at: now().toISOString() }))} so far`, `target ${toShortDate(t.due_date)}`]
                 : [`given ${at(t.assigned_at)}`, `target ${toShortDate(t.due_date)}`];
             if (others.length) times.push(`with ${others.join(', ')}`);
@@ -801,13 +809,14 @@ ${opened.length ? html`<p class="soft small foot">Most pending work first. Press
 <span class="dtext">${t.task_text}</span><small>${times.join(' · ')}</small></div></a></li>`;
         };
         const part = (name, list, kind, person) => (list.length ? html`<h3 class="dayhead">${name} (${list.length})</h3><ul class="list">${list.map((t) => line(t, kind, person))}</ul>` : '');
-        const shown = pick ? busy.filter((r) => r.person === pick) : busy;
+        const shown = pick ? busy.filter((r) => r.person === pick) : oneDay ? busy : [];
         return html`<div class="title" id="who"><h2>Who did what</h2><span class="soft small">${busy.length} of ${people.length} people</span></div>
-${busy.length > 1 ? html`<nav class="chips" aria-label="Person"><a href="${link('')}" ${current(!pick)}>Everybody</a>${busy.map((r) => html`<a href="${link(r.person)}" ${current(r.person === pick)}>${r.person} <b>${r.done.length}</b></a>`)}</nav>` : ''}
-${busy.length === 0 ? html`<div class="card none">Nobody completed, started or was given a task on this day.</div>` : ''}
-${shown.map((r) => html`<section class="card person-day"><a class="pd-head" href="/history?person=${encodeURIComponent(r.person)}&day=${day}">${avatar(r.person)}<div><b>${r.person}</b><small>${[`${r.done.length} completed`, r.started.length && `${r.started.length} started`, r.given.length && `${r.given.length} not started`].filter(Boolean).join(' · ')}</small></div><span class="pd-more">Full details${icon('go')}</span></a>
+${busy.length > 1 || (!oneDay && busy.length) ? html`<nav class="chips" aria-label="Person">${oneDay ? html`<a href="${link('')}" ${current(!pick)}>Everybody</a>` : ''}${busy.map((r) => html`<a href="${link(r.person)}" ${current(r.person === pick)}>${r.person} <b>${r.done.length}</b></a>`)}</nav>` : ''}
+${busy.length === 0 ? html`<div class="card none">Nobody completed, started or was given a task ${inSpan}.</div>` : ''}
+${!oneDay && busy.length && !pick ? html`<p class="soft">Press a name to see each task of that person in this ${span}.</p>` : ''}
+${shown.map((r) => html`<section class="card person-day"><a class="pd-head" href="/history?person=${encodeURIComponent(r.person)}&day=${day}&period=${period}">${avatar(r.person)}<div><b>${r.person}</b><small>${[`${r.done.length} completed`, r.started.length && `${r.started.length} started`, r.given.length && `${r.given.length} not started`].filter(Boolean).join(' · ')}</small></div><span class="pd-more">Full details${icon('go')}</span></a>
 ${part('Completed', r.done, 'done', r.person)}${part('Started', r.started, 'started', r.person)}${part('Given, not started', r.given, 'given', r.person)}</section>`)}
-${!pick && idle.length ? html`<p class="soft small">Nothing on this day: ${idle.join(', ')}</p>` : ''}`;
+${!pick && idle.length ? html`<p class="soft small">Nothing ${inSpan}: ${idle.join(', ')}</p>` : ''}`;
     }
 
     function reportsPage(user, askedPeriod, at, askedPerson) {
@@ -854,8 +863,8 @@ ${period === 'day' ? '' : html`<div class="charts">
 <section class="card"><h2>On time and late</h2>${legend([[COLORS.done, 'On time'], [COLORS.late, 'Late']])}${times}</section></div>
 <details class="filters"><summary>Show the numbers</summary><table><tr><th>${yearly ? 'Month' : 'Day'}</th><th class="n">Given</th><th class="n">Completed</th><th class="n">On time</th><th class="n">Late</th></tr>
 ${d.bars.filter((x) => !x.future).map((x) => html`<tr><td>${rowName(x)}</td><td class="n">${x.given}</td><td class="n">${x.done}</td><td class="n">${x.onTime}</td><td class="n">${x.late}</td></tr>`)}</table></details>`}
-${period === 'day' ? dayByPerson(all, user, d.since, askedPerson) : ''}
-${d.done === 0 ? (period === 'day' ? '' : html`<div class="card none" style="margin-top:14px">Nothing completed in this time.</div>`) : html`<div class="title"><h2>Team</h2></div>${lines(d.persons, true, (person) => tasksLink({ ...shared, person }))}
+${yearly ? '' : whoDidWhat(all, user, { period, from: d.since, to: addDays(d.today, 1) }, askedPerson)}
+${d.done === 0 ? (period === 'day' ? '' : html`<div class="card none" style="margin-top:14px">Nothing completed in this time.</div>`) : html`<div class="title"><h2>Team</h2></div>${lines(d.persons, true, (person) => (yearly || person === OTHER_PERSON ? tasksLink({ ...shared, person }) : whoLink(period, d.since, person)))}
 ${categories.length > 1 ? html`<div class="title"><h2>Department</h2></div>${lines(categories, false, () => '/machines')}` : ''}
 <div class="title"><h2>Most work on</h2><a href="/machines">All machines</a></div>${lines(d.machines.slice(0, SHORT_LIST), false, (area) => tasksLink({ ...shared, area }))}`}
 <p class="soft small foot">Number and bar: tasks completed, green on time, orange late. A task counts for the team member who finished it, and for each one who did it with them (S and C). Time: from start (S) to finish (C); up to 12 hours in full (night and Sunday shift too), longer only office hours. Without S, a task that went over 8 pm or 8 am counts only office hours.</p>`, user, { active: 'reports', title: 'Reports' });
@@ -1117,7 +1126,7 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
                 const pending = pendingPage(user);
                 return pending ? send(200, pending) : send(403, view('Only a TL can open this page.', user));
             }
-            const history = historyPage(user, url.searchParams.get('person'), /^\d{4}-\d\d-\d\d$/.test(url.searchParams.get('day') || '') ? url.searchParams.get('day') : null);
+            const history = historyPage(user, url.searchParams.get('person'), /^\d{4}-\d\d-\d\d$/.test(url.searchParams.get('day') || '') ? url.searchParams.get('day') : null, ['day', 'week', 'month'].includes(url.searchParams.get('period')) ? url.searchParams.get('period') : 'day');
             return history ? send(200, history) : send(403, view('You cannot see this person.', user));
         }
         return send(404, plainPage('Page not found'));

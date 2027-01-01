@@ -217,8 +217,15 @@ test('the web page', async (t) => {
     assert.equal((await boss.get('/charts?days=constructor'))[0], 200);
     // One day, person by person: what each one completed, started and was given.
     const [, monday] = await boss.get('/charts?days=day&at=2026-12-14');
-    assert.match(monday, /Who did what[\s\S]*href="\/history\?person=VT&day=2026-12-14">[\s\S]*?<b>VT<\/b><small>2 completed<\/small>[\s\S]*?Full details[\s\S]*Completed \(2\)[\s\S]*Late<\/span>[\s\S]*from last week, late[\s\S]*took[\s\S]*On time<\/span>[\s\S]*>on time</);
+    assert.match(monday, /Who did what[\s\S]*href="\/history\?person=VT&day=2026-12-14&period=day">[\s\S]*?<b>VT<\/b><small>2 completed<\/small>[\s\S]*?Full details[\s\S]*Completed \(2\)[\s\S]*Late<\/span>[\s\S]*from last week, late[\s\S]*took[\s\S]*On time<\/span>[\s\S]*>on time</);
     assert.match(monday, /Nothing on this day: BOSS/);
+    // A week: press a name to see that person's tasks of the week.
+    const [, weekView] = await boss.get('/charts?days=week&at=2026-12-14');
+    assert.match(weekView, /Who did what[\s\S]*Press a name[\s\S]*href="\/charts\?days=week&#38;at=2026-12-14&#38;person=VT#who"/);
+    assert.equal(weekView.includes('person-day'), false);
+    const [, weekVt] = await boss.get('/charts?days=week&at=2026-12-14&person=VT');
+    assert.match(weekVt, /<b>VT<\/b><small>2 completed · 1 started · 1 not started[\s\S]*C 14\.12 7:00 PM/);
+    assert.match((await boss.get('/history?person=VT&day=2026-12-14&period=week'))[1], /href="\/charts\?days=week&#38;at=2026-12-14#who"/);
     const [, vtPage] = await boss.get('/history?person=VT&day=2026-12-14');
     assert.match(vtPage, /href="\/charts\?days=day&#38;at=2026-12-14#who"[\s\S]*Reports[\s\S]*Completed, last 30 days[\s\S]*Pending now \(2\)/);
     const [, today] = await boss.get('/charts?days=day&at=2026-12-16&person=VT');
