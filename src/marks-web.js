@@ -12,7 +12,7 @@ const { weekWork, weekScore, openWeeks, addDays, MAX_MARK, PARTS, TOTAL } = requ
 const { buildDashboard, RECENT_DAYS } = require('./dashboard');
 const insights = require('./insights');
 const { barChart } = require('./charts');
-const { photoCard } = require('./pending-photo');
+const { photoCard, R7_TITLE, PMT_TITLE } = require('./pending-photo');
 const { pmtCounts } = require('./pmt');
 const look = require('./app-look');
 const { creditTasks, teamMember, OTHER_PERSON } = require('./credit');
@@ -804,10 +804,10 @@ ${categories.length > 1 ? html`<div class="title"><h2>Department</h2></div>${lin
         return view(html`<div class="head"><h1>Pending photo</h1></div>
 ${photo ? html`<section class="card photo-next"><span class="sign photo">${icon('history')}</span><div><span class="soft small">Next photo to the group</span><strong>${nextPhotoText(at)}</strong><span class="soft small">Every day at ${photo.times.join(' and ')}, not on Sunday</span></div></section>`
         : html`<div class="card none">The photo is off: PENDING_PHOTO_GROUP is empty in .env.</div>`}
-<div class="title"><h2>R7 Report now</h2><span class="soft small">${r7.length} pending</span></div>
+<div class="title"><h2>${R7_TITLE} now</h2><span class="soft small">${r7.length} pending</span></div>
 <div class="photo-wrap">${new Html(photoCard(r7, at))}</div>
-${apart ? html`<div class="title"><h2>PMT Report now</h2><span class="soft small">${pmtList.length} pending</span></div>
-<div class="photo-wrap">${new Html(photoCard(pmtList, at, 'PMT Report'))}</div>` : ''}
+${apart ? html`<div class="title"><h2>${PMT_TITLE} now</h2><span class="soft small">${pmtList.length} pending</span></div>
+<div class="photo-wrap">${new Html(photoCard(pmtList, at, PMT_TITLE))}</div>` : ''}
 <p class="soft small foot">This page only shows the photo. The bot sends it at the time above.</p>`, user, { active: 'photo', title: 'Pending photo', refresh: 60, back: MORE });
     }
 

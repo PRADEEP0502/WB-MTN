@@ -19,7 +19,7 @@ test('pending photo: numbers match the caption, text is escaped', () => {
     ];
     const html = buildPendingHtml(tasks, now);
     assert.match(html, /16\.12\.26 · 7:00 PM/);
-    assert.match(html, /R7 Report/);
+    assert.match(html, /P-VT R7 REPORT/);
     assert.match(html, /<b>3<\/b><span>Pending<\/span><\/div><div class="stat late"><b>1<\/b>/);
     assert.match(html, /<img class="logo" src="data:image\/png;base64,/);
     assert.match(html, /Change &lt;gasket&gt;/);
@@ -35,10 +35,10 @@ test('PMT work: PMT mark in the photo, own title, own caption', () => {
     const { photoCaption, isPhotoCaption } = require('../src/pending-photo');
     const now = new Date(2026, 11, 16, 19, 0);
     const tasks = [{ id: 7, assignee: 'VT', task_text: 'Grease the padder', due_date: '2026-12-16', pmt: true }];
-    const html = buildPendingHtml(tasks, now, 'PMT Report');
-    assert.match(html, /<h1>PMT Report<\/h1>/);
+    const html = buildPendingHtml(tasks, now, 'P-RT R7 REPORT');
+    assert.match(html, /<h1>P-RT R7 REPORT<\/h1>/);
     assert.match(html, /<tr class="pmt"><td class="no">07<\/td><td><span class="tag pmt">&#9881; PMT<\/span>Grease the padder/);
-    assert.match(buildPendingHtml(tasks, now), /<h1>R7 Report<\/h1>/);
+    assert.match(buildPendingHtml(tasks, now), /<h1>P-VT R7 REPORT<\/h1>/);
     const caption = photoCaption(tasks, now, 'PMT pending works');
     assert.match(caption, /^\*PMT pending works 16\.12\.26/);
     assert.equal(isPhotoCaption(caption), true);

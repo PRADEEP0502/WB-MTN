@@ -84,9 +84,12 @@ const areaLabel = (area) => area.replace(/\bmechine\b/gi, 'machine');
 
 // The card only: <div id="card">...</div>. tasks: pending tasks with
 // { assignee, task_text, due_date, area }. now is a Date.
-// title: "R7 Report", or "PMT Report" for a PMT group. A task with pmt: true
+// title: R7_TITLE, or PMT_TITLE for a PMT group. A task with pmt: true
 // gets a PMT mark.
-function photoCard(tasks, now, title = 'R7 Report') {
+const R7_TITLE = 'P-VT R7 REPORT';
+const PMT_TITLE = 'P-RT R7 REPORT';
+
+function photoCard(tasks, now, title = R7_TITLE) {
     const today = toIsoDate(now);
     const late = tasks.filter((t) => t.due_date < today).length;
     const daysLate = (t) => Math.round((new Date(`${today}T00:00`) - new Date(`${t.due_date}T00:00`)) / DAY);
@@ -174,7 +177,7 @@ const isPhotoCaption = (body) => /^\*?(?:Maintenance pending works|PMT pending w
 // groups in groupIds, also tasks with a later target date.
 // pmtGroups: their tasks get the PMT mark. only: which tasks are in the photo
 // (all when not given). title: the title in the photo.
-function createPendingPhoto({ client, db, groupId, groupIds = [groupId], pmtGroups = [], only = null, title = 'R7 Report', linkPhoto, now = () => new Date(), log = console.log }) {
+function createPendingPhoto({ client, db, groupId, groupIds = [groupId], pmtGroups = [], only = null, title = R7_TITLE, linkPhoto, now = () => new Date(), log = console.log }) {
     const pendingSql = db.prepare(`SELECT * FROM tasks WHERE group_id IN (${groupIds.map(() => '?').join(', ')}) AND status = 'pending'
         ORDER BY id`);
 
@@ -183,11 +186,11 @@ function createPendingPhoto({ client, db, groupId, groupIds = [groupId], pmtGrou
         const tasks = pendingSql.all(...groupIds).map((t) => ({ ...t, pmt: pmtGroups.includes(t.group_id) })).filter(only || Boolean);
         const png = await renderPng(client.pupBrowser, buildPendingHtml(tasks, at, title));
         const media = new MessageMedia('image/png', png.toString('base64'), 'pending.png');
-        const sent = await sendGroupPhoto(client, groupId, media, photoCaption(tasks, at, title === 'PMT Report' ? 'PMT pending works' : PHOTO_TITLE));
+        const sent = await sendGroupPhoto(client, groupId, media, photoCaption(tasks, at, title === PMT_TITLE ? 'PMT pending works' : PHOTO_TITLE));
         const numbered = numberPending(tasks).flatMap((p) => p.tasks);
         if (sent?.id?.id && numbered.length) linkPhoto(sent.id.id, at, numbered);
         log(`[Photo] ${title} photo sent: ${tasks.length} task(s).`);
     };
 }
 
-module.exports = { buildPendingHtml, photoCard, photoCaption, isPhotoCaption, PHOTO_STYLE, createPendingPhoto };
+module.exports = { buildPendingHtml, photoCard, photoCaption, isPhotoCaption, PHOTO_STYLE, createPendingPhoto, R7_TITLE, PMT_TITLE };

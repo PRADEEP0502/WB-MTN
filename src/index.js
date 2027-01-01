@@ -12,7 +12,7 @@ const { createClient, startClient, closeClient } = require('./wa-client');
 const { toPlainMessage, downloadVoice, groupIdOf } = require('./wa-message');
 const { saveVoice, loadVoice, removeOldVoices } = require('./voice-files');
 const { createVoiceReader } = require('./voice');
-const { createPendingPhoto } = require('./pending-photo');
+const { createPendingPhoto, PMT_TITLE } = require('./pending-photo');
 const { allowPhotoTo } = require('./read-only');
 const { startBotApi } = require('./bot-api');
 
@@ -382,7 +382,7 @@ async function main() {
             ...photo.pmtGroups.filter((id) => id !== photo.groupId).map((id) => {
                 allowPhotoTo(id);
                 return createPendingPhoto({
-                    client, db, groupId: id, groupIds, pmtGroups: photo.pmtGroups, only: (t) => pmt.has(t.group_id), title: 'PMT Report',
+                    client, db, groupId: id, groupIds, pmtGroups: photo.pmtGroups, only: (t) => pmt.has(t.group_id), title: PMT_TITLE,
                     linkPhoto: (messageId, at, tasks) => tracker.linkPhoto(id, messageId, at, tasks),
                 });
             }),
