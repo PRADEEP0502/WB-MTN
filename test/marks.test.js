@@ -315,8 +315,17 @@ test('credit goes to the team member who finished the task', (t) => {
     assert.equal(who('Boss', 'Boss').assignee, 'Other person');
     assert.equal(who('adaikalaraj. A', null, 'pending').assignee, 'Meenakshi Sundaram');
     assert.equal(who('adaikalaraj. A', 'adaikalaraj. A').given_to, 'Meenakshi Sundaram');
-    // Two people sent S: both did the work, both get the full credit in the marks.
-    const together = creditTasks([{ ...row, due_date: '2026-12-14', started_by: 'adaikalaraj. A', helpers: '["pandia rajan","Boss"]', completed_by: 'adaikalaraj. A' }], people)[0];
+    // Two people sent S and C: both did the work, both get the full credit in the marks.
+    const both = { ...row, due_date: '2026-12-14', started_by: 'adaikalaraj. A', helpers: '["pandia rajan","Boss"]', completed_by: 'adaikalaraj. A' };
+    const together = creditTasks([{ ...both, finishers: '["pandia rajan"]' }], people)[0];
+    // Only one sent C: only that one. A task from before this (no finishers): all who sent S.
+    assert.deepEqual(creditTasks([{ ...both, finishers: '[]' }], people)[0].with, []);
+    assert.deepEqual(creditTasks([both], people)[0].with, ['PandiyaRajan']);
+    // The helper sent C first: the starter gets it only by sending C too.
+    const helperFirst = { ...both, completed_by: 'pandia rajan', finishers: '[]' };
+    assert.equal(creditTasks([helperFirst], people)[0].assignee, 'PandiyaRajan');
+    assert.deepEqual(creditTasks([helperFirst], people)[0].with, []);
+    assert.deepEqual(creditTasks([{ ...helperFirst, finishers: '["adaikalaraj. A"]' }], people)[0].with, ['Adaikala Raj']);
     assert.equal(together.assignee, 'Adaikala Raj');
     assert.deepEqual(together.with, ['PandiyaRajan']);
     assert.deepEqual(who('adaikalaraj. A', 'adaikalaraj. A').with, []);

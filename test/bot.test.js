@@ -157,6 +157,13 @@ test('two people send S for one task: both are saved', async () => {
     assert.equal(t.started_by, 'Ravi');
     assert.deepEqual(JSON.parse(t.helpers), ['Kumar']);
     assert.equal(t.status, 'completed');
+    assert.deepEqual(JSON.parse(t.finishers), []);
+    // Kumar sends C too: both sent S and C. Somebody without S, or a second C, adds nobody.
+    await tracker.handle({ ...msg('f', '01c', 3), sender: 'Kumar' });
+    await tracker.handle({ ...msg('g', '01c', 4), sender: 'KUMAR' });
+    await tracker.handle({ ...msg('h', '01c', 5), sender: 'Raja' });
+    await tracker.handle({ ...msg('i', '01c', 6), sender: 'Ravi' });
+    assert.deepEqual(JSON.parse(db.prepare('SELECT * FROM tasks').get().finishers), ['Kumar']);
 });
 
 test('the app completes a started task (SOP ticked), through the bot API', async (t) => {

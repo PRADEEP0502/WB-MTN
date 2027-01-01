@@ -28,8 +28,10 @@ function teamMember(written, people) {
 
 // Completed tasks with the credited person as assignee. given_to keeps the person
 // the task was assigned to. Open tasks stay with that person. When more people
-// sent S for the task, they did it together: `with` has the others, and they
-// get the same full credit in the marks.
+// sent S for the task, they did it together: `with` has the others who sent
+// C too (S and C, both), and they get the same full credit in the marks.
+// finishers is empty when only one sent C; tasks completed before it was kept
+// (finishers null) give everybody who sent S the credit, as before.
 // A completed task whose problem came back (a rework of it was made) gets
 // cameBack: its work did not hold, so it gives no credit. The credit goes to the
 // people who fixed it in the end (their own rework task).
@@ -40,7 +42,10 @@ const creditTasks = (tasks, people) => {
         const person = teamMember(t.completed_by, people) || teamMember(t.started_by, people) || OTHER_PERSON;
         let helpers = [];
         try { helpers = JSON.parse(t.helpers || '[]'); } catch { /* old or broken value */ }
-        const others = [t.started_by, ...helpers].map((name) => teamMember(name, people)).filter((name) => name && name !== person);
+        let finishers = null;
+        try { finishers = t.finishers == null ? null : JSON.parse(t.finishers).map((name) => teamMember(name, people)); } catch { /* broken value */ }
+        const others = [t.started_by, ...helpers].map((name) => teamMember(name, people))
+            .filter((name) => name && name !== person && (!finishers || finishers.includes(name)));
         return { ...t, given_to: t.assignee, assignee: person, with: [...new Set(others)], cameBack: back.has(Number(t.id)) };
     });
 };

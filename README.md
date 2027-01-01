@@ -147,7 +147,7 @@ Short codes (small or capital letter):
 
 - **Reply to the task message** (text or voice) with only `s`: the work is started. With only `c`: the work is completed, and the task is closed in Todoist.
 - Or send the task ID with the letter, in any watched group: first `01s` (started), then `01c` (completed). `c` without `s` before it does not complete the task: the app shows "C without S" and the next photo lists the ID. Use this for the photo and for messages with more than one task. Write `01c` without other words, because "60c" in a sentence can be a temperature.
-- **Two or more people on one task:** each of them sends `01s`. The app shows all of them at "Started", and when the task is completed, **all of them get the full credit** in the marks (Duration, SOP, Rework, Communication) and in their task list. One `01c` from any of them completes it.
+- **Two or more people on one task:** each of them sends `01s`, and each of them sends `01c` when the work is done. The first `01c` completes the task. **Everybody who sent both S and C gets the full credit** in the marks (Duration, SOP, Rework, Communication) and in their task list. Somebody who sent S but no C gets no credit for it. The task page shows them all at "Started" and "Completed by". (Tasks completed before this rule: everybody who sent S keeps the credit.)
 - The older letter `d` still works in place of `c`.
 
 **Reply to the task message** (quote it) with one of these words:

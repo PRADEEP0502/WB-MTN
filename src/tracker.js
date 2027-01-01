@@ -86,6 +86,8 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
         // Any group: the photo in one group shows the tasks of all groups.
         byId: db.prepare('SELECT * FROM tasks WHERE id = ?'),
         setHelpers: db.prepare('UPDATE tasks SET helpers = ? WHERE id = ?'),
+        // More people who sent C after the task was completed (they sent S too).
+        setFinishers: db.prepare('UPDATE tasks SET finishers = ? WHERE id = ?'),
         start: db.prepare(`UPDATE tasks SET started_at = ?, started_by = ?
             WHERE id = ? AND status = 'pending' AND started_at IS NULL`),
         // C was sent without S before it: the app and the photo caption show it.
@@ -93,7 +95,7 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
         startNotes: db.prepare(`SELECT * FROM tasks WHERE started_at IS NOT NULL
             AND started_noted IS NULL AND todoist_task_id IS NOT NULL ORDER BY id`),
         setStartNoted: db.prepare("UPDATE tasks SET started_noted = '1' WHERE id = ?"),
-        complete: db.prepare(`UPDATE tasks SET status = 'completed', completed_at = ?, completed_by = ?
+        complete: db.prepare(`UPDATE tasks SET status = 'completed', completed_at = ?, completed_by = ?, finishers = '[]'
             WHERE id = ? AND status = 'pending'`),
         allPending: db.prepare("SELECT * FROM tasks WHERE status = 'pending' ORDER BY id"),
         openInTodoist: db.prepare(`SELECT * FROM tasks
@@ -452,7 +454,19 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
 
     function startOrFinish(task, kind, message, at) {
         const no = taskNo(task);
-        if (task.status !== 'pending') {
+        const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+        const helpers = JSON.parse(task.helpers || '[]');
+        const sentS = same(message.sender, task.started_by) || helpers.some((h) => same(h, message.sender));
+        if (task.status === 'completed' && kind === 'done' && sentS && !same(message.sender, task.completed_by)) {
+            // Two people did the work: the second C gives the second person the credit too.
+            const finishers = JSON.parse(task.finishers || '[]');
+            if (finishers.some((f) => same(f, message.sender))) {
+                log(`[ID] ${no} is already completed: ${task.task_text}`);
+            } else {
+                sql.setFinishers.run(JSON.stringify([...finishers, message.sender]), task.id);
+                log(`[ID] ${no} done by ${message.sender} too, with ${task.completed_by}: ${task.task_text}`);
+            }
+        } else if (task.status !== 'pending') {
             log(`[ID] ${no} is already ${task.status}: ${task.task_text}`);
         } else if (kind === 'done' && !task.started_at) {
             sql.earlyC.run(message.sender, task.id);
@@ -461,10 +475,9 @@ function createTracker({ db, todoist, people, readVoice, areas = () => [], sende
             markDone({ tasks: [task], openVoice: null }, at.toISOString(), message.sender);
             log(`[ID] ${no} done by ${message.sender}: ${task.task_text}`);
         } else if (task.started_at) {
-            // Another person sends S too: they do the work together, both get the credit.
-            const helpers = JSON.parse(task.helpers || '[]');
-            const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
-            if (same(message.sender, task.started_by) || helpers.some((h) => same(h, message.sender))) {
+            // Another person sends S too: they do the work together. Each one who
+            // also sends C gets the credit.
+            if (sentS) {
                 log(`[ID] ${no} was already started: ${task.task_text}`);
             } else {
                 sql.setHelpers.run(JSON.stringify([...helpers, message.sender]), task.id);

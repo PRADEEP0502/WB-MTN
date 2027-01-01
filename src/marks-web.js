@@ -23,6 +23,7 @@ const PUSH_FILE = `/app/push-${crypto.createHash('sha256').update(PUSH_SCRIPT).d
 
 // The others who sent S for a task: they work on it together.
 const helpersOf = (t) => { try { return JSON.parse(t.helpers || '[]'); } catch { return []; } };
+const finishersOf = (t) => { try { return JSON.parse(t.finishers || '[]'); } catch { return []; } };
 
 const MAX_TRIES = 5; // wrong PINs for one name
 const MAX_TRIES_ALL = 50; // wrong PINs for all names together
@@ -606,7 +607,7 @@ ${priorityOf(t) ? row('Priority', `P${priorityOf(t)}, finish first`) : ''}
 ${t.started_at || done ? row('Started', t.started_at ? html`${when(t.started_at)} by ${[t.started_by || '-', ...helpersOf(t)].join(', ')}` : 'Without S') : ''}
 ${!done && !t.started_at && t.early_c_by ? row('Not completed', html`<span class="bad">${t.early_c_by} sent C without S. First send ${taskNo(t)}s, then ${taskNo(t)}c.</span>`) : ''}
 ${done ? row('Completed on', when(t.completed_at)) : ''}
-${done ? row('Completed by', t.completed_by || '-') : ''}
+${done ? row('Completed by', [t.completed_by || '-', ...finishersOf(t)].join(', ')) : ''}
 ${row(done ? 'Time taken' : 'Pending for', `${time(done ? taskMs(t) : taskMs({ ...t, completed_at: now().toISOString() }))} `)}
 ${row('Todoist', t.todoist_task_id ? html`<a href="https://app.todoist.com/app/task/${t.todoist_task_id}">Open in Todoist</a>` : 'Not in Todoist yet')}
 </dl>${marks.sops().length ? html`<a class="button" style="margin-top:14px" href="/work?id=${t.id}">${done ? 'See the SOP ticks' : 'Open the SOP and complete'}</a>` : ''}`, user, { active: 'tasks', title: `Task ${taskNo(t)}`, back });
