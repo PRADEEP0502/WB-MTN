@@ -238,7 +238,7 @@ const scoreView = (score, own = false) => {
     const total = own && !final ? Math.round(parts.reduce((sum, part) => sum + (part.value || 0), 0) * 10) / 10 : score.total;
     const max = own && !final ? parts.reduce((sum, part) => sum + part.max, 0) : TOTAL;
     const note = final ? 'Final mark from your TL. Below: your tasks and your own marks.'
-        : own ? 'From your tasks and your own marks. Punctuality and the final marks are given by your TL.' : score.complete ? '' : 'TL has not given every part yet';
+        : own ? (score.parts.some((part) => part.key === 'punctuality' && part.auto) ? 'From your tasks, the HRMS and your own marks. Your TL gives the final marks.' : 'From your tasks and your own marks. Punctuality and the final marks are given by your TL.') : score.complete ? '' : 'TL has not given every part yet';
     return html`<div class="score-card"><div class="score-total"><b>${total}</b><span>/ ${max}${note ? html`<small>${note}</small>` : ''}</span></div>
 <ul class="parts">${parts.map((part) => html`<li><span class="pname">${part.name}<i>${HOW[part.how]}</i></span><span class="pbar"><i style="width:${part.value === null ? 0 : Math.round((part.value / part.max) * 100)}%"></i></span><b>${part.value === null ? '-' : part.value}<small>/${part.max}</small></b><small class="pwhy">${part.why}</small></li>`)}</ul>
 ${score.remark && !own ? html`<p class="soft small" style="margin:8px 0 0">TL: ${score.remark}</p>` : ''}</div>`;
@@ -249,7 +249,7 @@ const scoreForm = (person, week, score) => html`<form class="mark" method="post"
 <input type="hidden" name="person" value="${person}"><input type="hidden" name="week" value="${week}">
 <fieldset><legend>Your marks for ${person}</legend><div class="tl-parts">${score.parts.map((part) => (part.auto
         ? html`<div class="auto-part"><label class="ok-tick"><input type="checkbox" name="ok_${part.key}" ${part.tl === null || part.ok ? 'checked' : ''}><span>${part.name}: auto <b>${part.autoValue}</b>/${part.max} is correct</span></label><label><span>or change to <small>(0 to ${part.max})</small></span><input type="number" name="${part.key}" min="0" max="${part.max}" step="0.5" inputmode="decimal" value="${part.tl !== null && !part.ok ? part.tl : ''}"></label></div>`
-        : html`<label><span>${part.name} <small>(0 to ${part.max})${part.how === 'self' ? ` · the TM gave ${part.tm ?? '-'}` : ' · later from the HRMS'}</small></span><input type="number" name="${part.key}" min="0" max="${part.max}" step="0.5" inputmode="decimal" required value="${part.tl ?? (part.how === 'self' ? part.tm : null) ?? ''}"></label>`))}</div></fieldset>
+        : html`<label><span>${part.name} <small>(0 to ${part.max})${part.how === 'self' ? ` · the TM gave ${part.tm ?? '-'}` : ' · no HRMS days for this person'}</small></span><input type="number" name="${part.key}" min="0" max="${part.max}" step="0.5" inputmode="decimal" required value="${part.tl ?? (part.how === 'self' ? part.tm : null) ?? ''}"></label>`))}</div></fieldset>
 <label>Reason<input name="remark" maxlength="500" value="${score.remark}" placeholder="Why these marks?"></label>
 <button>${score.complete ? 'Change the marks' : 'Save the marks'}</button></form>`;
 // The TM form: Ownership and Team work about themself, until the TL gives them.
@@ -341,7 +341,7 @@ function createMarksServer({ team, marks, readTasks: readRows, readAreas = () =>
 <nav class="chips" aria-label="Week">${weeks.map((w, i) => html`<a href="/marks?week=${w}" ${current(w === week)}>${i ? 'Last week' : 'This week'}</a>`)}</nav>
 ${error ? html`<p class="note wrong" role="alert">${error}</p>` : ''}${saved ? html`<p class="note" role="status">${icon('ok')}The marks are saved.</p>` : ''}
 ${withTl.length === 0 ? '' : html`<section class="card sum"><div class="sum-top">${ring(Math.round((given / withTl.length) * 100), 'TL marks', `${given}/${withTl.length}`)}<div><span class="soft small">${weekName(week)}</span><h2 class="say">${given === withTl.length ? 'All marks are given' : `${withTl.length - given} still to give`}</h2>
-<span class="soft small">Out of ${TOTAL}. Duration, SOP, Rework and Communication come from the tasks: the TL ticks "correct" or changes them. Ownership and Team work: the TM gives a mark, the TL gives the final one. Punctuality: the TL, later from the HRMS.</span></div></div></section>`}
+<span class="soft small">Out of ${TOTAL}. Duration, SOP, Rework and Communication come from the tasks: the TL ticks "correct" or changes them. Ownership and Team work: the TM gives a mark, the TL gives the final one. Punctuality: from the HRMS (1 less for each late day, 3 for each absent day), the TL ticks it; without HRMS days the TL gives it.</span></div></div></section>`}
 ${tl ? html`<section><div class="title"><h2>My work</h2><span class="soft small">${weekName(week)}</span></div><div class="card">${(() => {
     const work = weekWork(tasks, user, week, now());
     const score = scoreOf(user, week, work);

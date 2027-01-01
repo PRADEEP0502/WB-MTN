@@ -246,7 +246,7 @@ function weekScore(work, given, sopDone, attendance = null) {
             return { ...part, autoValue: a.value, autoWhy: a.why, tm, tl: tl?.value ?? null, ok: Boolean(tl?.ok), value: tl ? tl.value : a.value, why };
         }
         if (part.how === 'tl') {
-            return { ...part, tm, tl: tl?.value ?? null, value: tl ? tl.value : null, why: tl ? 'Given by the TL (later from the HRMS)' : 'TL has not given it yet (later from the HRMS)' };
+            return { ...part, tm, tl: tl?.value ?? null, value: tl ? tl.value : null, why: tl ? 'Given by the TL (no HRMS days)' : 'TL has not given it yet (no HRMS days)' };
         }
         const why = tl ? `TL mark. The TM gave ${tm ?? '-'}` : tm !== null ? `The TM gave ${tm}; the TL has not given it yet` : 'Not given yet';
         return { ...part, tm, tl: tl?.value ?? null, value: tl ? tl.value : null, why };
