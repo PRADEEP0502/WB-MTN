@@ -93,8 +93,8 @@ const R7_TITLE = 'P-VT R7 REPORT';
 const PMT_TITLE = 'P-RT R7 REPORT';
 
 // checks: PMT checklist items due tomorrow, [{ who, text, machine, due }]
-// (see pmt.js). They stand under their person, without a number: they are
-// done in Todoist, not with S and C.
+// (see pmt.js). They stand under their person, one line for each machine with
+// the count, without a number: they are done in Todoist, not with S and C.
 const NOBODY = 'Not assigned';
 const checkWord = (n) => `${n} check${n === 1 ? '' : 's'} tomorrow`;
 
@@ -125,8 +125,12 @@ function photoCard(tasks, now, title = R7_TITLE, checks = []) {
             ...own.map((t) => `<tr${t.pmt ? ' class="pmt"' : ''}><td class="no">${t.id ? taskNo(t) : t.number}</td><td>${isFirst ? `<span class="tag prio">P${priorityOf(t)}</span>` : ''}${t.pmt ? '<span class="tag pmt">&#9881; PMT</span>' : ''}${esc(t.task_text)}${under(t) ? `<div class="tid">${under(t)}</div>` : ''}</td>`
                 + `<td class="mc${t.area ? '' : ' none'}">${t.area ? esc(areaLabel(t.area)) : '—'}</td>`
                 + `<td class="due">${toShortDate(t.due_date)}</td><td class="st">${status(t)}</td></tr>`),
-            ...mine.map((c) => `<tr class="check"><td class="no">&#10003;</td><td><span class="tag check">PMT check</span>${esc(c.text)}</td>`
-                + `<td class="mc${c.machine ? '' : ' none'}">${c.machine ? esc(areaLabel(c.machine)) : '—'}</td><td class="due">${toShortDate(c.due)}</td><td class="st"><span class="tag today">Tomorrow</span></td></tr>`),
+            // One line for each machine: how many checks, not the checks themselves.
+            ...[...new Set(mine.map((c) => c.machine))].map((machine) => {
+                const n = mine.filter((c) => c.machine === machine).length;
+                return `<tr class="check"><td class="no">&#10003;</td><td><span class="tag check">PMT check</span><b>${n} check${n === 1 ? '' : 's'}</b></td>`
+                    + `<td class="mc${machine ? '' : ' none'}">${machine ? esc(areaLabel(machine)) : '—'}</td><td class="due">${toShortDate(mine[0].due)}</td><td class="st"><span class="tag today">Tomorrow</span></td></tr>`;
+            }),
         ].join('\n'))
         .join('\n');
     const body = tasks.length === 0 && checks.length === 0

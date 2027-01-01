@@ -194,7 +194,7 @@ PMT work has its own WhatsApp group. Put its ID in `.env` as `PMT_GROUP_IDS` (ru
   - In Todoist: the label **PMT** (give the label a colour in Todoist once).
   - In the pending photo: a purple PMT mark before the work.
   - The PMT group gets its own photo at 07:00 and 19:00 with only the PMT work, titled **P-RT R7 REPORT**. The main photo, titled **P-VT R7 REPORT**, has no PMT work. The app page "Pending photo" shows both.
-  - The P-RT R7 REPORT also lists the **PMT checks due tomorrow** (from the Todoist PMT projects), each under the person it is assigned to in Todoist, marked "PMT check · Tomorrow". Checks without a person are under "Not assigned". They have no number: tick them in Todoist as usual. For our name to show, the person needs their Todoist login in config.json ("todoist"); otherwise their Todoist name is shown.
+  - The P-RT R7 REPORT also lists the **PMT checks due tomorrow** (from the Todoist PMT projects), each under the person it is assigned to in Todoist: one line for each machine with the number of checks (for example "PMT check · 2 checks · 6T · Tomorrow"), not every check. Checks without a person are under "Not assigned". They have no number: tick them in Todoist as usual. For our name to show, the person needs their Todoist login in config.json ("todoist"); otherwise their Todoist name is shown.
 
 The Todoist PMT projects (`TODOIST_PMT_PROJECTS` in .env, comma between the IDs) have a header task for each machine (`* 6T`) with repeating checks under it. With them:
 
