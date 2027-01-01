@@ -232,9 +232,12 @@ const scoreView = (score, own = false) => {
         ? score.parts.filter((part) => part.how !== 'tl').map((part) => (part.auto ? { ...part, value: part.autoValue, why: part.autoWhy }
             : { ...part, value: part.tm, why: part.tm === null ? 'Give your mark below' : 'Your mark. Your TL gives the final mark.' }))
         : score.parts;
-    const total = own ? Math.round(parts.reduce((sum, part) => sum + (part.value || 0), 0) * 10) / 10 : score.total;
-    const max = own ? parts.reduce((sum, part) => sum + part.max, 0) : TOTAL;
-    const note = own ? 'From your tasks and your own marks. Punctuality and the final marks are given by your TL.' : score.complete ? '' : 'TL has not given every part yet';
+    // Once the TL gave every part, the person sees the final total (not the TL part by part).
+    const final = own && score.complete;
+    const total = own && !final ? Math.round(parts.reduce((sum, part) => sum + (part.value || 0), 0) * 10) / 10 : score.total;
+    const max = own && !final ? parts.reduce((sum, part) => sum + part.max, 0) : TOTAL;
+    const note = final ? 'Final mark from your TL. Below: your tasks and your own marks.'
+        : own ? 'From your tasks and your own marks. Punctuality and the final marks are given by your TL.' : score.complete ? '' : 'TL has not given every part yet';
     return html`<div class="score-card"><div class="score-total"><b>${total}</b><span>/ ${max}${note ? html`<small>${note}</small>` : ''}</span></div>
 <ul class="parts">${parts.map((part) => html`<li><span class="pname">${part.name}<i>${HOW[part.how]}</i></span><span class="pbar"><i style="width:${part.value === null ? 0 : Math.round((part.value / part.max) * 100)}%"></i></span><b>${part.value === null ? '-' : part.value}<small>/${part.max}</small></b><small class="pwhy">${part.why}</small></li>`)}</ul>
 ${score.remark && !own ? html`<p class="soft small" style="margin:8px 0 0">TL: ${score.remark}</p>` : ''}</div>`;

@@ -243,7 +243,7 @@ The weekly mark is out of 100, in 7 parts:
 
 - **Auto parts:** the TM does not give them. The TL ticks **correct** (the auto mark stays) or writes a new mark. Until the TL checks, the auto mark counts.
 - **The TL mark is always the final mark.** After the TL gives the marks, the TM cannot change their own.
-- The TL, the MD and the Admin see all parts, the TM's own marks and the total. The team member sees the auto parts and their own marks; the TL marks and the reason stay private.
+- The TL, the MD and the Admin see all parts, the TM's own marks and the total. The team member sees the auto parts and their own marks; the TL marks part by part and the reason stay private. Once the TL has given every part, the team member also sees the final total out of 100.
 - The TL can give or change the marks this week and last week. Older weeks are closed.
 - The weights are in `PARTS` in `src/marks.js`.
 - Marks given in the older form (SOP, Ownership and Team work by the TL) count as TL marks. Marks from 1 to 10 are still shown in the history.

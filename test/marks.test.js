@@ -165,6 +165,9 @@ test('the web page', async (t) => {
         assert.equal(status, 200);
         assert.equal(body.includes('secret reason') || body.includes('changed by the TL') || body.includes('TL: correct'), false, path);
     }
+    // After the TL gave every part, the TM sees the final total out of 100.
+    const bossTotal = bossHome.match(/score-total"><b>([\d.]+)<\/b><span>\/ 100/)[1];
+    assert.match((await vt.get('/marks'))[1], new RegExp(`score-total"><b>${bossTotal.replace('.', '\\.')}</b><span>/ 100<small>Final mark from your TL`));
     assert.equal((await other.get('/history?person=VT'))[0], 403);
     assert.equal((await vt.get('/history?person=RK'))[0], 403);
 
