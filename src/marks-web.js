@@ -858,7 +858,7 @@ ${period === 'day' ? dayByPerson(all, user, d.since, askedPerson) : ''}
 ${d.done === 0 ? (period === 'day' ? '' : html`<div class="card none" style="margin-top:14px">Nothing completed in this time.</div>`) : html`<div class="title"><h2>Team</h2></div>${lines(d.persons, true, (person) => tasksLink({ ...shared, person }))}
 ${categories.length > 1 ? html`<div class="title"><h2>Department</h2></div>${lines(categories, false, () => '/machines')}` : ''}
 <div class="title"><h2>Most work on</h2><a href="/machines">All machines</a></div>${lines(d.machines.slice(0, SHORT_LIST), false, (area) => tasksLink({ ...shared, area }))}`}
-<p class="soft small foot">Number and bar: tasks completed, green on time, orange late. A task counts for the team member who finished it. Time: from start (S) to finish (C); up to 12 hours in full (night and Sunday shift too), longer only office hours. Without S, a task that went over 8 pm or 8 am counts only office hours.</p>`, user, { active: 'reports', title: 'Reports' });
+<p class="soft small foot">Number and bar: tasks completed, green on time, orange late. A task counts for the team member who finished it, and for each one who did it with them (S and C). Time: from start (S) to finish (C); up to 12 hours in full (night and Sunday shift too), longer only office hours. Without S, a task that went over 8 pm or 8 am counts only office hours.</p>`, user, { active: 'reports', title: 'Reports' });
     }
 
     // When the next pending photo goes: the next time in the list, Monday to Saturday.

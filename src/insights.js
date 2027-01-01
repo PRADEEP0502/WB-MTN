@@ -164,12 +164,14 @@ function reportData(tasks, people, now, askedPeriod, areas = [], at = null) {
         avgMs: average(tasksDone),
     });
     // Tasks of one kind (a person, a machine, a category): { name, done, onTime, ... }, most first.
+    // nameOf may give more names: a task done together counts for each of them.
     const groupBy = (nameOf) => {
         const groups = new Map();
         for (const t of recent) {
-            const name = nameOf(t);
-            if (!groups.has(name)) groups.set(name, []);
-            groups.get(name).push(t);
+            for (const name of [nameOf(t)].flat()) {
+                if (!groups.has(name)) groups.set(name, []);
+                groups.get(name).push(t);
+            }
         }
         return [...groups].map(([name, part]) => ({ name, ...numbers(part) })).sort((a, b) => b.done - a.done || a.name.localeCompare(b.name));
     };
@@ -207,7 +209,7 @@ function reportData(tasks, people, now, askedPeriod, areas = [], at = null) {
         // For one day: every task completed, and the tasks given that are still open.
         doneList: period === 'day' ? [...recent].sort((a, b) => b.completed_at.localeCompare(a.completed_at)) : [],
         openList: period === 'day' ? list.filter((t) => inside(givenOn(t)) && !isDone(t)).sort((a, b) => b.assigned_at.localeCompare(a.assigned_at)) : [],
-        persons: groupBy((t) => t.assignee),
+        persons: groupBy((t) => [t.assignee, ...(t.with || []).filter((p) => people.includes(p))]),
         machines: groupBy((t) => machineName(t.area)),
         categories: groupBy((t) => (t.area && category.get(machineKey(t.area))) || OTHER),
     };
