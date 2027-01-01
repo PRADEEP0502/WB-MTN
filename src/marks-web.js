@@ -490,7 +490,8 @@ ${people.map((person) => {
     }
 
     // A team member sees only their own marks. The TL, the MD and the Admin see both.
-    function historyPage(user, person) {
+    // fromDay: opened from the Reports page of that day; back goes there.
+    function historyPage(user, person, fromDay) {
         const isTl = team.get(person)?.tl === user || (seesAll(user) && team.has(person));
         if (!isTl && person !== user) return null;
         const weeks = marks.partsOf(person);
@@ -504,21 +505,34 @@ ${people.map((person) => {
         const title = person === user ? 'My history' : person;
         const since = addDays(toIsoDate(now()), -WORK_DAYS + 1);
         // One line for each task: completed (with the time it took), else started.
-        const work = tasks.map((t) => (t.status === 'completed' && t.completed_at && t.assignee === person ? { at: t.completed_at, t, kind: 'Completed' }
+        const work = tasks.map((t) => (t.status === 'completed' && t.completed_at && (t.assignee === person || (t.with || []).includes(person)) ? { at: t.completed_at, t, kind: 'Completed' }
             : t.started_at && memberOf(t.started_by) === person ? { at: t.started_at, t, kind: 'Started' } : null))
             .filter((e) => e && toIsoDate(new Date(e.at)) >= since).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 40);
         const workList = html`<div class="title"><h2>${person === user ? 'My work' : 'Work'}</h2><span class="soft small">last ${WORK_DAYS} days</span></div>
 ${work.length === 0 ? html`<div class="card none">No work started or completed in the last ${WORK_DAYS} days. Send ID + s (01s) when the work starts.</div>`
     : html`<ul class="list work">${work.map((e) => html`<li><a class="row" href="/task?id=${e.t.id}"><span class="sign ${e.kind.toLowerCase()}">${icon(e.kind === 'Started' ? 'history' : 'ok')}</span><div><span class="what">${taskNo(e.t)} · ${e.t.task_text}</span><small><b>${e.kind}</b> ${when(e.at)}${e.kind === 'Completed' ? ` · took ${time(taskMs(e.t))}` : ''}${e.t.area ? ` · ${insights.machineName(e.t.area)}` : ''}</small></div>${icon('go')}</a></li>`)}</ul>`}`;
+        // The person at a glance: now, and the last RECENT_DAYS days.
+        const row = buildDashboard(tasks, [person], now()).rows[0];
+        const recentFrom = addDays(toIsoDate(now()), -RECENT_DAYS + 1);
+        const recentDone = tasks.filter((t) => t.status === 'completed' && t.completed_at && toIsoDate(new Date(t.completed_at)) >= recentFrom
+            && (t.assignee === person || (t.with || []).includes(person)));
+        const reworks = recentDone.filter((t) => t.cameBack).length;
+        const together = recentDone.filter((t) => t.assignee !== person || (t.with || []).length > 0).length;
+        const open = tasks.filter((t) => t.status === 'pending' && t.assignee === person)
+            .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.assigned_at.localeCompare(b.assigned_at));
+        const glance = html`<section class="card sum"><div class="sum-top">${ring(row.onTimePct ?? 0, 'On time')}<div><span class="soft">Completed, last ${RECENT_DAYS} days</span><b class="huge">${recentDone.length}</b><span class="soft small">${row.doneWeek} this week · ${row.doneToday} today</span></div></div>
+<ul class="facts"><li><b>${row.avgMs === null ? '-' : time(row.avgMs)}</b>Average time</li><li><b>${row.open}</b>Pending now</li><li><b>${row.overdue}</b>Overdue</li><li><b>${reworks}</b>Rework</li><li><b>${together}</b>Done with others</li></ul></section>`;
+        const openList = open.length ? html`<div class="title"><h2>Pending now (${open.length})</h2></div><div class="tasks">${open.map(taskCard)}</div>` : '';
         return view(html`<div class="head"><h1>${title}</h1></div>
+${glance}${openList}
 ${workList}
 ${shown.length === 0 ? html`<div class="card none">${icon('marks')}No marks yet. They are shown here week by week.</div>` : html`<section class="card sum rings">${isTl ? html`${ring(Math.round(average), 'Average', average.toFixed(1))}<div><b>Average mark</b><span class="soft small">of ${shown.length} week${shown.length === 1 ? '' : 's'}, out of ${TOTAL}</span></div>` : html`<div><b>Week by week</b><span class="soft small">The part from your tasks. Your TL gives the rest.</span></div>`}</section>
 <div class="title"><h2>Week by week</h2></div>${shown.map((w, i) => html`<section class="card week"><div class="week-name">${weekName(w)}<small>${workLine(weekWork(tasks, person, w, now()))}</small></div>${scoreView(scores[i], !isTl)}</section>`)}`}
 ${oldWeeks.length === 0 ? '' : html`<div class="title"><h2>Older marks (1 to ${MAX_MARK})</h2></div>${oldWeeks.map((w) => html`<section class="card week"><div class="week-name">${weekName(w)}</div>
 ${kinds.map((k) => markView(k === 'TL' ? 'TL mark' : person === user ? 'My mark' : 'Own mark (TM)', old[w][k]))}</section>`)}`}`, user, {
-            active: person === user ? 'history' : 'marks',
+            active: fromDay ? 'reports' : person === user ? 'history' : 'marks',
             title,
-            back: person === user ? MORE : { href: '/marks', name: 'Marks' },
+            back: fromDay ? { href: `/charts?days=day&at=${fromDay}#who`, name: 'Reports' } : person === user ? MORE : { href: '/marks', name: 'Marks' },
         });
     }
 
@@ -791,7 +805,7 @@ ${opened.length ? html`<p class="soft small foot">Most pending work first. Press
         return html`<div class="title" id="who"><h2>Who did what</h2><span class="soft small">${busy.length} of ${people.length} people</span></div>
 ${busy.length > 1 ? html`<nav class="chips" aria-label="Person"><a href="${link('')}" ${current(!pick)}>Everybody</a>${busy.map((r) => html`<a href="${link(r.person)}" ${current(r.person === pick)}>${r.person} <b>${r.done.length}</b></a>`)}</nav>` : ''}
 ${busy.length === 0 ? html`<div class="card none">Nobody completed, started or was given a task on this day.</div>` : ''}
-${shown.map((r) => html`<section class="card person-day"><div class="pd-head">${avatar(r.person)}<div><b>${r.person}</b><small>${[`${r.done.length} completed`, r.started.length && `${r.started.length} started`, r.given.length && `${r.given.length} not started`].filter(Boolean).join(' · ')}</small></div></div>
+${shown.map((r) => html`<section class="card person-day"><a class="pd-head" href="/history?person=${encodeURIComponent(r.person)}&day=${day}">${avatar(r.person)}<div><b>${r.person}</b><small>${[`${r.done.length} completed`, r.started.length && `${r.started.length} started`, r.given.length && `${r.given.length} not started`].filter(Boolean).join(' · ')}</small></div><span class="pd-more">Full details${icon('go')}</span></a>
 ${part('Completed', r.done, 'done', r.person)}${part('Started', r.started, 'started', r.person)}${part('Given, not started', r.given, 'given', r.person)}</section>`)}
 ${!pick && idle.length ? html`<p class="soft small">Nothing on this day: ${idle.join(', ')}</p>` : ''}`;
     }
@@ -1103,7 +1117,7 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
                 const pending = pendingPage(user);
                 return pending ? send(200, pending) : send(403, view('Only a TL can open this page.', user));
             }
-            const history = historyPage(user, url.searchParams.get('person'));
+            const history = historyPage(user, url.searchParams.get('person'), /^\d{4}-\d\d-\d\d$/.test(url.searchParams.get('day') || '') ? url.searchParams.get('day') : null);
             return history ? send(200, history) : send(403, view('You cannot see this person.', user));
         }
         return send(404, plainPage('Page not found'));

@@ -226,7 +226,7 @@ textarea { min-height: 180px; resize: vertical; line-height: 1.5; }
 form.mark { display: grid; gap: 14px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
 .search { position: relative; } .search svg { position: absolute; left: 14px; top: 14px; width: 20px; height: 20px; color: var(--soft); }
 .search input { padding-left: 44px; margin: 0; background: var(--card); -webkit-appearance: none; appearance: none; }
-.person-day { padding: 14px 14px 4px; margin-bottom: 12px; } .pd-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; } .pd-head small { display: block; color: var(--soft); font-size: .83rem; }
+.person-day { padding: 14px 14px 4px; margin-bottom: 12px; } .pd-head { display: flex; align-items: center; gap: 12px; margin: -6px -6px 8px; padding: 6px; border-radius: 12px; color: var(--text); } .pd-head > div { flex: 1; min-width: 0; } .pd-more { display: flex; align-items: center; gap: 2px; flex: none; color: var(--main); font-size: .85rem; font-weight: 600; } .pd-more svg { width: 16px; height: 16px; } a.pd-head:active { background: var(--card2); } .pd-head small { display: block; color: var(--soft); font-size: .83rem; }
 .dayhead { margin: 12px 2px 6px; font-size: .8rem; font-weight: 600; color: var(--soft); text-transform: uppercase; letter-spacing: .04em; }
 .person-day .list { background: var(--card2, rgba(255, 255, 255, .03)); } .dayrow { align-items: flex-start; border-left: 3px solid transparent; } .dayrow.k-done { border-left-color: var(--good); } .dayrow.k-started { border-left-color: #e0a13a; } .dayrow.k-given { border-left-color: #62626d; }
 .dayrow .dtext { display: block; margin-top: 3px; } .dayrow .pills { display: flex; gap: 4px; flex: none; }

@@ -217,8 +217,10 @@ test('the web page', async (t) => {
     assert.equal((await boss.get('/charts?days=constructor'))[0], 200);
     // One day, person by person: what each one completed, started and was given.
     const [, monday] = await boss.get('/charts?days=day&at=2026-12-14');
-    assert.match(monday, /Who did what[\s\S]*<b>VT<\/b><small>2 completed<\/small>[\s\S]*Completed \(2\)[\s\S]*Late<\/span>[\s\S]*from last week, late[\s\S]*took[\s\S]*On time<\/span>[\s\S]*>on time</);
+    assert.match(monday, /Who did what[\s\S]*href="\/history\?person=VT&day=2026-12-14">[\s\S]*?<b>VT<\/b><small>2 completed<\/small>[\s\S]*?Full details[\s\S]*Completed \(2\)[\s\S]*Late<\/span>[\s\S]*from last week, late[\s\S]*took[\s\S]*On time<\/span>[\s\S]*>on time</);
     assert.match(monday, /Nothing on this day: BOSS/);
+    const [, vtPage] = await boss.get('/history?person=VT&day=2026-12-14');
+    assert.match(vtPage, /href="\/charts\?days=day&#38;at=2026-12-14#who"[\s\S]*Reports[\s\S]*Completed, last 30 days[\s\S]*Pending now \(2\)/);
     const [, today] = await boss.get('/charts?days=day&at=2026-12-16&person=VT');
     assert.match(today, /1 started · 1 not started[\s\S]*Started \(1\)[\s\S]*overdue[\s\S]*so far[\s\S]*Given, not started \(1\)[\s\S]*open &#60;b&#62;/);
     assert.equal(charts.includes('<script'), false);
