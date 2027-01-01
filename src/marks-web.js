@@ -225,22 +225,37 @@ const markForm = (person, week, old, title) => html`<form class="mark" method="p
 <button>${old ? 'Change the mark' : 'Save the mark'}</button></form>`;
 
 // The mark of the week out of 100, part by part. own: the person sees their
-// own mark, so only the parts from the tasks are shown (the TL part is private).
+// own mark: the auto parts as they came and their own marks (the TL marks are private).
+const HOW = { auto: 'auto', tl: 'TL', self: 'TM + TL' };
 const scoreView = (score, own = false) => {
-    const parts = own ? score.parts.filter((part) => part.auto) : score.parts;
-    const total = own ? Math.round(parts.reduce((sum, part) => sum + part.value, 0) * 10) / 10 : score.total;
+    const parts = own
+        ? score.parts.filter((part) => part.how !== 'tl').map((part) => (part.auto ? { ...part, value: part.autoValue, why: part.autoWhy }
+            : { ...part, value: part.tm, why: part.tm === null ? 'Give your mark below' : 'Your mark. Your TL gives the final mark.' }))
+        : score.parts;
+    const total = own ? Math.round(parts.reduce((sum, part) => sum + (part.value || 0), 0) * 10) / 10 : score.total;
     const max = own ? parts.reduce((sum, part) => sum + part.max, 0) : TOTAL;
-    const note = own ? 'From your tasks. SOP, Ownership and Team work are given by your TL.' : score.complete ? '' : 'TL part not given yet';
+    const note = own ? 'From your tasks and your own marks. Punctuality and the final marks are given by your TL.' : score.complete ? '' : 'TL has not given every part yet';
     return html`<div class="score-card"><div class="score-total"><b>${total}</b><span>/ ${max}${note ? html`<small>${note}</small>` : ''}</span></div>
-<ul class="parts">${parts.map((part) => html`<li><span class="pname">${part.name}${part.auto ? html`<i>auto</i>` : ''}</span><span class="pbar"><i style="width:${part.value === null ? 0 : Math.round((part.value / part.max) * 100)}%"></i></span><b>${part.value === null ? '-' : part.value}<small>/${part.max}</small></b><small class="pwhy">${part.why}</small></li>`)}</ul>
+<ul class="parts">${parts.map((part) => html`<li><span class="pname">${part.name}<i>${HOW[part.how]}</i></span><span class="pbar"><i style="width:${part.value === null ? 0 : Math.round((part.value / part.max) * 100)}%"></i></span><b>${part.value === null ? '-' : part.value}<small>/${part.max}</small></b><small class="pwhy">${part.why}</small></li>`)}</ul>
 ${score.remark && !own ? html`<p class="soft small" style="margin:8px 0 0">TL: ${score.remark}</p>` : ''}</div>`;
 };
 const scoreBox = (score) => html`<span class="mini-mark ${score.complete ? '' : 'empty'}"><small>/${TOTAL}</small>${score.total}</span>`;
-const scoreForm = (person, week, row) => html`<form class="mark" method="post" action="/score">
+// The TL form: an auto part is ticked "correct" or changed; the rest are given.
+const scoreForm = (person, week, score) => html`<form class="mark" method="post" action="/score">
 <input type="hidden" name="person" value="${person}"><input type="hidden" name="week" value="${week}">
-<fieldset><legend>Your marks for ${person}</legend><div class="tl-parts">${PARTS.filter((part) => !part.auto).map((part) => html`<label><span>${part.name} <small>(0 to ${part.max})</small></span><input type="number" name="${part.key}" min="0" max="${part.max}" step="1" inputmode="numeric" required value="${row ? row[part.key] : ''}"></label>`)}</div></fieldset>
-<label>Reason<input name="remark" maxlength="500" value="${row?.remark}" placeholder="Why these marks?"></label>
-<button>${row ? 'Change the marks' : 'Save the marks'}</button></form>`;
+<fieldset><legend>Your marks for ${person}</legend><div class="tl-parts">${score.parts.map((part) => (part.auto
+        ? html`<div class="auto-part"><label class="ok-tick"><input type="checkbox" name="ok_${part.key}" ${part.tl === null || part.ok ? 'checked' : ''}><span>${part.name}: auto <b>${part.autoValue}</b>/${part.max} is correct</span></label><label><span>or change to <small>(0 to ${part.max})</small></span><input type="number" name="${part.key}" min="0" max="${part.max}" step="0.5" inputmode="decimal" value="${part.tl !== null && !part.ok ? part.tl : ''}"></label></div>`
+        : html`<label><span>${part.name} <small>(0 to ${part.max})${part.how === 'self' ? ` · the TM gave ${part.tm ?? '-'}` : ' · later from the HRMS'}</small></span><input type="number" name="${part.key}" min="0" max="${part.max}" step="0.5" inputmode="decimal" required value="${part.tl ?? (part.how === 'self' ? part.tm : null) ?? ''}"></label>`))}</div></fieldset>
+<label>Reason<input name="remark" maxlength="500" value="${score.remark}" placeholder="Why these marks?"></label>
+<button>${score.complete ? 'Change the marks' : 'Save the marks'}</button></form>`;
+// The TM form: Ownership and Team work about themself, until the TL gives them.
+const selfForm = (week, score) => {
+    const parts = score.parts.filter((part) => part.how === 'self');
+    if (parts.some((part) => part.tl !== null)) return html`<p class="soft small" style="margin:12px 0 0">Your TL gave the final marks for this week.</p>`;
+    return html`<form class="mark" method="post" action="/self"><input type="hidden" name="week" value="${week}">
+<fieldset><legend>My marks about myself</legend><div class="tl-parts">${parts.map((part) => html`<label><span>${part.name} <small>(0 to ${part.max})</small></span><input type="number" name="${part.key}" min="0" max="${part.max}" step="0.5" inputmode="decimal" required value="${part.tm ?? ''}"></label>`)}</div></fieldset>
+<p class="soft small">Your TL sees them and gives the final marks.</p><button>${parts.some((part) => part.tm !== null) ? 'Change my marks' : 'Save my marks'}</button></form>`;
+};
 
 // readTasks() gives all rows of the bot's task table (a completed task then counts
 // for the person who finished it, see credit.js), readAreas() the machines with
@@ -274,6 +289,14 @@ function createMarksServer({ team, marks, readTasks: readRows, readAreas = () =>
         return workers().every((person) => people.includes(person)) ? [...people, OTHER_PERSON] : people;
     };
 
+    // A task completed in the app with every SOP step ticked.
+    const sopDone = (id) => {
+        const ticks = marks.ticksOf(id);
+        const sop = ticks.sopId && marks.sop(ticks.sopId);
+        return Boolean(sop) && ticks.steps.size >= sop.steps.length;
+    };
+    const scoreOf = (person, week, work) => weekScore(work, marks.partsOf(person)[week], sopDone);
+
     function userOf(req) {
         const token = /(?:^|;\s*)wb_session=([0-9a-f]+)/.exec(req.headers.cookie || '')?.[1];
         const name = token && marks.sessionName(token);
@@ -306,25 +329,25 @@ function createMarksServer({ team, marks, readTasks: readRows, readAreas = () =>
         const tl = team.get(user).tl;
         const members = seesAll(user) ? workers() : membersOf(user);
         const withTl = members.filter((person) => team.get(person).tl);
-        const given = withTl.filter((person) => marks.scoresOf(person)[week]).length;
+        const given = withTl.filter((person) => scoreOf(person, week, weekWork(tasks, person, week, now())).complete).length;
         const older = (person) => html`<a class="older" href="/history?person=${encodeURIComponent(person)}">Older weeks${icon('go')}</a>`;
 
         return view(html`<div class="head"><h1>Marks</h1></div>
 <nav class="chips" aria-label="Week">${weeks.map((w, i) => html`<a href="/marks?week=${w}" ${current(w === week)}>${i ? 'Last week' : 'This week'}</a>`)}</nav>
 ${error ? html`<p class="note wrong" role="alert">${error}</p>` : ''}${saved ? html`<p class="note" role="status">${icon('ok')}The marks are saved.</p>` : ''}
 ${withTl.length === 0 ? '' : html`<section class="card sum"><div class="sum-top">${ring(Math.round((given / withTl.length) * 100), 'TL marks', `${given}/${withTl.length}`)}<div><span class="soft small">${weekName(week)}</span><h2 class="say">${given === withTl.length ? 'All marks are given' : `${withTl.length - given} still to give`}</h2>
-<span class="soft small">Out of ${TOTAL}: Duration, Punctuality and Rework come from the tasks. SOP, Ownership and Team work are given by the TL.</span></div></div></section>`}
+<span class="soft small">Out of ${TOTAL}. Duration, SOP, Rework and Communication come from the tasks: the TL ticks "correct" or changes them. Ownership and Team work: the TM gives a mark, the TL gives the final one. Punctuality: the TL, later from the HRMS.</span></div></div></section>`}
 ${tl ? html`<section><div class="title"><h2>My work</h2><span class="soft small">${weekName(week)}</span></div><div class="card">${(() => {
     const work = weekWork(tasks, user, week, now());
-    return html`${scoreView(weekScore(work, marks.scoresOf(user)[week]), true)}${workView(work)}`;
+    const score = scoreOf(user, week, work);
+    return html`${scoreView(score, true)}${selfForm(week, score)}${workView(work)}`;
 })()}${older(user)}</div></section>` : ''}
 ${members.length === 0 ? '' : html`<div class="title"><h2>Team</h2></div>${members.map((person) => {
-    const row = marks.scoresOf(person)[week];
     const work = weekWork(tasks, person, week, now());
-    const score = weekScore(work, row);
+    const score = scoreOf(person, week, work);
     const hasTl = Boolean(team.get(person).tl);
     return html`<details class="list person" ${person === show ? 'open' : ''}><summary class="row">${avatar(person)}<div>${person}<small>${workLine(work)}</small></div>${hasTl ? scoreBox(score) : ''}</summary>
-<div class="inside">${scoreView(score)}${workView(work)}${hasTl ? (team.get(person).tl === user ? scoreForm(person, week, row) : '') : html`<p class="soft small" style="margin:14px 0 0">This person has no TL, so the TL part is not given.</p>`}${older(person)}</div></details>`;
+<div class="inside">${scoreView(score)}${workView(work)}${hasTl ? (team.get(person).tl === user ? scoreForm(person, week, score) : '') : html`<p class="soft small" style="margin:14px 0 0">This person has no TL, so the TL part is not given.</p>`}${older(person)}</div></details>`;
 })}`}
 ${!tl && members.length === 0 ? html`<div class="card none">You have no TL and no team members in team.json.</div>` : ''}`, user, { active: 'marks', title: 'Marks', back: MORE });
     }
@@ -399,15 +422,15 @@ ${people.length < 2 ? '' : html`<section><div class="title"><h2>Team</h2></div><
         const tasks = readTasks();
         const people = seesAll(user) ? workers() : membersOf(user);
         const withTl = people.filter((person) => team.get(person).tl);
-        const given = withTl.filter((person) => marks.scoresOf(person)[week]).length;
-        const mine = marks.scoresOf(user);
-        const myScore = weekScore(weekWork(tasks, user, week, at), mine[week]);
+        const given = withTl.filter((person) => scoreOf(person, week, weekWork(tasks, person, week, at)).complete).length;
+        const mine = marks.partsOf(user);
+        const myScore = scoreOf(user, week, weekWork(tasks, user, week, at));
         const pending = pendingOf(user, tasks).length;
         const own = buildDashboard(tasks, peopleOf(user), at).totals;
         const about = {
             photo: photo ? `Next: ${nextPhotoText(at)}` : 'The photo is off',
             marks: withTl.length ? `${given} of ${withTl.length} TL marks given this week`
-                : team.get(user).tl ? `From my tasks this week: ${myScore.parts.filter((x) => x.auto).reduce((sum, x) => sum + x.value, 0)} / ${PARTS.filter((x) => x.auto).reduce((sum, x) => sum + x.max, 0)}` : `Weekly marks out of ${TOTAL}`,
+                : team.get(user).tl ? `From my tasks this week: ${Math.round(myScore.parts.filter((x) => x.auto).reduce((sum, x) => sum + x.autoValue, 0) * 10) / 10} / ${PARTS.filter((x) => x.auto).reduce((sum, x) => sum + x.max, 0)}` : `Weekly marks out of ${TOTAL}`,
             pmt: (() => { const c = pmtCounts((readPmt()?.projects || []).flatMap((p) => p.machines.flatMap((m) => m.items)), toIsoDate(at)); return c.all ? `${c.overdue} overdue of ${c.all} checks` : 'Planned maintenance checks'; })(),
             pending: 'Share the list on WhatsApp',
             whatsapp: 'Each group message and what the bot did',
@@ -466,12 +489,12 @@ ${people.map((person) => {
     function historyPage(user, person) {
         const isTl = team.get(person)?.tl === user || (seesAll(user) && team.has(person));
         if (!isTl && person !== user) return null;
-        const weeks = marks.scoresOf(person);
+        const weeks = marks.partsOf(person);
         const old = marks.marksOf(person); // marks from 1 to 10, before the 6 parts
         const tasks = readTasks();
         const kinds = isTl ? ['TM', 'TL'] : ['TM'];
         const shown = Object.keys(weeks).sort().reverse();
-        const scores = shown.map((w) => weekScore(weekWork(tasks, person, w, now()), weeks[w]));
+        const scores = shown.map((w) => weekScore(weekWork(tasks, person, w, now()), weeks[w], sopDone));
         const average = scores.length ? scores.reduce((sum, x) => sum + x.total, 0) / scores.length : null;
         const oldWeeks = Object.keys(old).filter((w) => !weeks[w] && kinds.some((k) => old[w][k])).sort().reverse();
         const title = person === user ? 'My history' : person;
@@ -924,11 +947,25 @@ ${shown.length === 0 ? html`<div class="card none">${icon('ok')}${show === 'look
             if (!user) return go('/');
             if (url.pathname === '/score') {
                 try {
-                    marks.giveScores({ ...form, by: user }, now());
+                    const auto = weekScore(weekWork(readTasks(), form.person, form.week, now()), null, sopDone).parts.filter((part) => part.auto);
+                    marks.giveTlParts({
+                        by: user, person: form.person, week: form.week, values: form, remark: form.remark || '',
+                        // Ticked "correct" and no new number: the auto mark.
+                        ok: Object.fromEntries(auto.map((part) => [part.key, Boolean(form[`ok_${part.key}`]) && !String(form[part.key] ?? '').trim()])),
+                        autoValues: Object.fromEntries(auto.map((part) => [part.key, part.autoValue])),
+                    }, now());
                 } catch (error) {
                     return send(400, marksPage(user, form.week, { show: form.person, error: error.message }));
                 }
                 return go(`/marks?${new URLSearchParams({ week: form.week, saved: form.person })}`);
+            }
+            if (url.pathname === '/self') {
+                try {
+                    marks.giveTmParts({ by: user, week: form.week, values: form }, now());
+                } catch (error) {
+                    return send(400, marksPage(user, form.week, { error: error.message }));
+                }
+                return go(`/marks?${new URLSearchParams({ week: form.week, saved: user })}`);
             }
             if (url.pathname === '/push/subscribe') {
                 if (!pushKeys) return send(404, plainPage('Page not found'));

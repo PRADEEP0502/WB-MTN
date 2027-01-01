@@ -147,7 +147,7 @@ Short codes (small or capital letter):
 
 - **Reply to the task message** (text or voice) with only `s`: the work is started. With only `c`: the work is completed, and the task is closed in Todoist.
 - Or send the task ID with the letter, in any watched group: first `01s` (started), then `01c` (completed). `c` without `s` before it does not complete the task: the app shows "C without S" and the next photo lists the ID. Use this for the photo and for messages with more than one task. Write `01c` without other words, because "60c" in a sentence can be a temperature.
-- **Two or more people on one task:** each of them sends `01s`. The app shows all of them at "Started", and when the task is completed, **all of them get the full credit** in the marks (Duration, Punctuality, Rework) and in their task list. One `01c` from any of them completes it.
+- **Two or more people on one task:** each of them sends `01s`. The app shows all of them at "Started", and when the task is completed, **all of them get the full credit** in the marks (Duration, SOP, Rework, Communication) and in their task list. One `01c` from any of them completes it.
 - The older letter `d` still works in place of `c`.
 
 **Reply to the task message** (quote it) with one of these words:
@@ -229,21 +229,24 @@ Leave `PENDING_PHOTO_GROUP` empty to stop the photo. If the PC is off at that ti
 
 A small web page for weekly marks. It is separate from the PMI software.
 
-The weekly mark is out of 100, in 6 parts:
+The weekly mark is out of 100, in 7 parts:
 
 | Part | Max | Who |
 |---|---|---|
-| Duration | 20 | From the tasks: each completed task gets full marks up to 2 hrs, 3/4 up to 4 hrs, half up to 8 hrs, 1/4 above. No task completed: 0. |
-| Punctuality | 20 | From the tasks: completed on time out of (completed + overdue). Nothing late: full. |
-| SOP | 15 | The TL gives it (0 to 15). |
-| Rework | 15 | From the tasks: 5 less for each rework of this person's work. |
-| Ownership | 15 | The TL gives it (0 to 15). |
-| Team work | 15 | The TL gives it (0 to 15). |
+| Duration | 15 | Auto, from the tasks: each completed task gets full marks up to 2 hrs, 3/4 up to 4 hrs, half up to 8 hrs, 1/4 above. No task completed: 0. |
+| Punctuality | 15 | The TL gives it for now. Later it comes from the HRMS (present, absent, late). |
+| SOP | 15 | Auto: completed tasks with every SOP step ticked in the app, out of all completed tasks. |
+| Rework | 15 | Auto: 5 less for each rework of this person's work. |
+| Ownership | 15 | The TM gives a mark about themself, the TL sees it and gives the final mark. |
+| Team work | 15 | The TM gives a mark about themself, the TL sees it and gives the final mark. |
+| Communication | 10 | Auto: completed tasks where the person sent S in the group, out of all completed tasks. Tell the team: send S when the work starts and C when it is done. |
 
-- The TL, the MD and the Admin see all 6 parts and the total. The team member sees only the 3 parts from the tasks; the TL part and the reason stay private.
+- **Auto parts:** the TM does not give them. The TL ticks **correct** (the auto mark stays) or writes a new mark. Until the TL checks, the auto mark counts.
+- **The TL mark is always the final mark.** After the TL gives the marks, the TM cannot change their own.
+- The TL, the MD and the Admin see all parts, the TM's own marks and the total. The team member sees the auto parts and their own marks; the TL marks and the reason stay private.
 - The TL can give or change the marks this week and last week. Older weeks are closed.
 - The weights are in `PARTS` in `src/marks.js`.
-- Marks from 1 to 10 given before the 6 parts are still shown in the history.
+- Marks given in the older form (SOP, Ownership and Team work by the TL) count as TL marks. Marks from 1 to 10 are still shown in the history.
 
 Setup:
 

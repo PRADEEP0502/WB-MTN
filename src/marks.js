@@ -45,6 +45,20 @@ CREATE TABLE IF NOT EXISTS scores (
     given_by  TEXT NOT NULL,
     given_at  TEXT NOT NULL
 );
+-- The weekly marks, part by part. kind: TM (the person about themself) or TL
+-- (the final mark). ok: the TL said the auto mark is correct. The newest row counts.
+CREATE TABLE IF NOT EXISTS part_marks (
+    id     INTEGER PRIMARY KEY,
+    week   TEXT NOT NULL,
+    person TEXT NOT NULL,
+    part   TEXT NOT NULL,
+    kind   TEXT NOT NULL,
+    value  REAL NOT NULL,
+    ok     INTEGER NOT NULL DEFAULT 0,
+    remark TEXT NOT NULL DEFAULT '',
+    by     TEXT NOT NULL,
+    at     TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
     name       TEXT NOT NULL,
@@ -141,6 +155,8 @@ function weekWork(tasks, person, week, now) {
             const done = Boolean(t.completed_at) && new Date(t.completed_at) < end;
             const late = (done ? toIsoDate(new Date(t.completed_at)) : toIsoDate(end)) > t.due_date;
             return {
+                id: t.id,
+                started: Boolean(t.started_at),
                 text: t.task_text,
                 assignedAt: t.assigned_at,
                 dueDate: t.due_date,
@@ -168,17 +184,19 @@ function weekWork(tasks, person, week, now) {
     };
 }
 
-// The weekly mark, out of 100, in 6 parts. Duration, Punctuality and Rework
-// come from the tasks of the week; SOP, Ownership and Team work are given by
-// the TL.
+// The weekly mark, out of 100, in 7 parts. how:
+//   auto: from the tasks; the TL ticks "correct" or changes it.
+//   tl:   the TL gives it (Punctuality: until it comes from the HRMS).
+//   self: the TM gives a mark, the TL sees it and gives the final mark.
 const PARTS = [
-    { key: 'duration', name: 'Duration', max: 20, auto: true },
-    { key: 'punctuality', name: 'Punctuality', max: 20, auto: true },
-    { key: 'sop', name: 'SOP', max: 15 },
-    { key: 'rework', name: 'Rework', max: 15, auto: true },
-    { key: 'ownership', name: 'Ownership', max: 15 },
-    { key: 'teamwork', name: 'Team work', max: 15 },
-];
+    { key: 'duration', name: 'Duration', max: 15, how: 'auto' },
+    { key: 'punctuality', name: 'Punctuality', max: 15, how: 'tl' },
+    { key: 'sop', name: 'SOP', max: 15, how: 'auto' },
+    { key: 'rework', name: 'Rework', max: 15, how: 'auto' },
+    { key: 'ownership', name: 'Ownership', max: 15, how: 'self' },
+    { key: 'teamwork', name: 'Team work', max: 15, how: 'self' },
+    { key: 'communication', name: 'Communication', max: 10, how: 'auto' },
+].map((part) => ({ ...part, auto: part.how === 'auto' }));
 const TOTAL = PARTS.reduce((sum, part) => sum + part.max, 0);
 const HOUR = 3600000;
 const REWORK_MINUS = 5; // for each rework
@@ -186,31 +204,57 @@ const REWORK_MINUS = 5; // for each rework
 const speedOf = (ms) => (ms <= 2 * HOUR ? 1 : ms <= 4 * HOUR ? 0.75 : ms <= 8 * HOUR ? 0.5 : 0.25);
 const round1 = (v) => Math.round(v * 10) / 10;
 
-// The 3 parts from the tasks. work: from weekWork. { key: { value, why } }
-function autoParts(work) {
+// The auto parts from the tasks. work: from weekWork. sopDone(taskId): the task
+// was completed in the app with every SOP step ticked. { key: { value, why } }
+function autoParts(work, sopDone = () => false) {
     const max = Object.fromEntries(PARTS.map((part) => [part.key, part.max]));
     const done = work.list.filter((t) => t.done);
+    const share = (key, n, what) => (done.length
+        ? { value: round1((max[key] * n) / done.length), why: `${n} of ${done.length} completed ${what}` }
+        : { value: 0, why: 'No task completed' });
     const duration = done.length
         ? { value: round1((max.duration * done.reduce((sum, t) => sum + speedOf(t.ms), 0)) / done.length), why: `${done.length} completed; full marks up to 2 hrs, less for longer` }
         : { value: 0, why: 'No task completed' };
-    const counted = work.done + work.overdue;
-    const punctuality = counted
-        ? { value: round1((max.punctuality * work.onTime) / counted), why: `${work.onTime} of ${counted} on time` }
-        : { value: max.punctuality, why: 'Nothing late' };
+    const sop = share('sop', done.filter((t) => t.id && sopDone(t.id)).length, 'with every SOP step ticked');
     const n = work.rework.length;
     const rework = { value: Math.max(0, max.rework - REWORK_MINUS * n), why: n ? `${n} rework, ${REWORK_MINUS} less each` : 'No rework' };
-    return { duration, punctuality, rework };
+    // Communication: the group knew when the work started (S sent in the group).
+    const communication = share('communication', done.filter((t) => t.started).length, 'with S sent in the group');
+    return { duration, sop, rework, communication };
 }
 
-// All 6 parts and the total. row: the TL's scores, or null (not given yet).
-function weekScore(work, row) {
-    const auto = autoParts(work);
-    const parts = PARTS.map((part) => ({
-        ...part,
-        ...(part.auto ? auto[part.key] : { value: row ? row[part.key] : null, why: row ? 'Given by the TL' : 'TL has not given it yet' }),
-    }));
+// All 7 parts and the total. given: { TL: { part: row }, TM: { part: row }, remark }
+// from partsOf, or null. The TL mark is the final one; an auto part counts as it
+// is until the TL checks it.
+function weekScore(work, given, sopDone) {
+    const auto = autoParts(work, sopDone);
+    const tlOf = (key) => given?.TL?.[key] ?? null;
+    const tmOf = (key) => given?.TM?.[key]?.value ?? null;
+    const parts = PARTS.map((part) => {
+        const tl = tlOf(part.key);
+        const tm = tmOf(part.key);
+        if (part.how === 'auto') {
+            const a = auto[part.key];
+            const why = !tl ? `${a.why} · TL has not checked it` : tl.ok ? `${a.why} · TL: correct` : `Auto ${a.value}, changed by the TL`;
+            return { ...part, autoValue: a.value, autoWhy: a.why, tm, tl: tl?.value ?? null, ok: Boolean(tl?.ok), value: tl ? tl.value : a.value, why };
+        }
+        if (part.how === 'tl') {
+            return { ...part, tm, tl: tl?.value ?? null, value: tl ? tl.value : null, why: tl ? 'Given by the TL (later from the HRMS)' : 'TL has not given it yet (later from the HRMS)' };
+        }
+        const why = tl ? `TL mark. The TM gave ${tm ?? '-'}` : tm !== null ? `The TM gave ${tm}; the TL has not given it yet` : 'Not given yet';
+        return { ...part, tm, tl: tl?.value ?? null, value: tl ? tl.value : null, why };
+    });
     const total = round1(parts.reduce((sum, part) => sum + (part.value || 0), 0));
-    return { parts, total, complete: Boolean(row), remark: row?.remark || '' };
+    return { parts, total, complete: parts.every((part) => part.tl !== null), remark: given?.remark || '' };
+}
+
+// A mark for a part: 0 up to its max, in steps of 0.5.
+function partValue(part, raw) {
+    const v = Number(raw);
+    if (raw === '' || raw === undefined || !Number.isFinite(v) || v < 0 || v > part.max || Math.round(v * 2) !== v * 2) {
+        throw new Error(`${part.name} must be a number from 0 to ${part.max}.`);
+    }
+    return v;
 }
 
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
@@ -243,28 +287,49 @@ function openMarks(team, file = MARKS_FILE) {
     return {
         marksOf,
 
-        // The newest TL scores (SOP, Ownership, Team work) of each week. { week: row }
-        scoresOf(person) {
+        // The newest marks of each part, each week: { week: { TL: { part: row },
+        // TM: { part: row }, remark } }. Marks of the old form (scores) count as TL marks.
+        partsOf(person) {
             const weeks = {};
-            for (const row of db.all('SELECT * FROM scores WHERE person = ? ORDER BY id', [person])) weeks[row.week] = row;
+            for (const row of db.all('SELECT * FROM scores WHERE person = ? ORDER BY id', [person])) {
+                const w = (weeks[row.week] = { TL: {}, TM: {}, remark: row.remark });
+                for (const key of ['sop', 'ownership', 'teamwork']) w.TL[key] = { value: row[key], ok: 0 };
+            }
+            for (const row of db.all('SELECT * FROM part_marks WHERE person = ? ORDER BY id', [person])) {
+                const w = (weeks[row.week] ??= { TL: {}, TM: {}, remark: '' });
+                w[row.kind][row.part] = row;
+                if (row.kind === 'TL') w.remark = row.remark;
+            }
             return weeks;
         },
 
-        // Only the TL gives SOP, Ownership and Team work.
-        giveScores({ by, person, week, sop, ownership, teamwork, remark = '' }, now = new Date()) {
+        // The TL marks every part. values: { part: number }; ok: { part: true } for an
+        // auto part that is correct (autoValues: { part: number } gives its value).
+        giveTlParts({ by, person, week, values = {}, ok = {}, autoValues = {}, remark = '' }, now = new Date()) {
             if (!team.get(person)?.tl || team.get(person).tl !== by) throw new Error('Only the TL can give these marks.');
             if (!openWeeks(now).includes(week)) throw new Error('This week is closed.');
-            const values = { sop, ownership, teamwork };
-            for (const part of PARTS.filter((x) => !x.auto)) {
-                const v = Number(values[part.key]);
-                if (!Number.isInteger(v) || v < 0 || v > part.max) throw new Error(`${part.name} must be a number from 0 to ${part.max}.`);
-                values[part.key] = v;
+            const rows = PARTS.map((part) => {
+                const isOk = part.auto && Boolean(ok[part.key]);
+                return [part.key, isOk ? autoValues[part.key] : partValue(part, values[part.key]), isOk ? 1 : 0];
+            });
+            for (const [key, value, isOk] of rows) {
+                db.run('INSERT INTO part_marks (week, person, part, kind, value, ok, remark, by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [week, person, key, 'TL', value, isOk, String(remark).trim().slice(0, 500), by, now.toISOString()]);
             }
-            db.run(
-                `INSERT INTO scores (week, person, sop, ownership, teamwork, remark, given_by, given_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-                [week, person, values.sop, values.ownership, values.teamwork, String(remark).trim().slice(0, 500), by, now.toISOString()],
-            );
+        },
+
+        // The TM gives Ownership and Team work about themself, until the TL gives them.
+        giveTmParts({ by, week, values = {} }, now = new Date()) {
+            if (!team.get(by)?.tl) throw new Error('You have no TL, so you give no marks.');
+            if (!openWeeks(now).includes(week)) throw new Error('This week is closed.');
+            const given = this.partsOf(by)[week]?.TL || {};
+            const parts = PARTS.filter((part) => part.how === 'self');
+            if (parts.some((part) => given[part.key])) throw new Error('Your TL already gave the marks, so you cannot change yours.');
+            const rows = parts.map((part) => [part.key, partValue(part, values[part.key])]);
+            for (const [key, value] of rows) {
+                db.run('INSERT INTO part_marks (week, person, part, kind, value, ok, remark, by, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    [week, by, key, 'TM', value, 0, '', by, now.toISOString()]);
+            }
         },
 
         // Makes a new PIN. Only its hash is saved, so it can be shown only once.
@@ -376,4 +441,4 @@ function openMarks(team, file = MARKS_FILE) {
     };
 }
 
-module.exports = { PARTS, TOTAL, autoParts, weekScore, parseTeam, loadTeam, openMarks, weekWork, weekOf, openWeeks, addDays, MAX_MARK };
+module.exports = { PARTS, TOTAL, autoParts, weekScore, partValue, parseTeam, loadTeam, openMarks, weekWork, weekOf, openWeeks, addDays, MAX_MARK };

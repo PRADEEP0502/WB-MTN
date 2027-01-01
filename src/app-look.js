@@ -222,6 +222,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .notify { display: grid; gap: 10px; margin-bottom: 12px; } .notify p { margin: 0; }
 textarea { min-height: 180px; resize: vertical; line-height: 1.5; }
 .tl-parts { display: grid; gap: 10px; } .tl-parts label { display: grid; gap: 4px; } .tl-parts small { color: var(--soft); }
+.auto-part { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; } .tl-parts .ok-tick { display: flex; gap: 10px; align-items: center; min-height: 44px; } .ok-tick input { width: 22px; height: 22px; margin: 0; flex: none; }
 form.mark { display: grid; gap: 14px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
 .search { position: relative; } .search svg { position: absolute; left: 14px; top: 14px; width: 20px; height: 20px; color: var(--soft); }
 .search input { padding-left: 44px; margin: 0; background: var(--card); -webkit-appearance: none; appearance: none; }

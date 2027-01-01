@@ -94,6 +94,7 @@ test('the web page', async (t) => {
                 return [r.status, await r.text()];
             },
             score: (form, headers) => post('/score', { week, ...form }, { cookie, ...headers }),
+            self: (form) => post('/self', { week, ...form }, { cookie }),
         };
     };
 
@@ -118,13 +119,19 @@ test('the web page', async (t) => {
     const boss = await logIn('BOSS');
     const other = await logIn('OTHER');
 
-    // Only the TL gives SOP, Ownership and Team work; the rest comes from the tasks.
-    const parts = { sop: 12, ownership: 10, teamwork: 14 };
-    assert.equal((await vt.score({ person: 'VT', ...parts })).status, 400);
-    assert.equal((await boss.score({ person: 'VT', ...parts, sop: 16 })).status, 400);
-    assert.equal((await boss.score({ person: 'VT', ...parts, remark: '<script>x secret reason' })).status, 303);
+    // The auto parts: the TL ticks "correct" or changes them. Punctuality,
+    // Ownership and Team work are given; the TM gives Ownership and Team work first.
+    const parts = { punctuality: 12, ownership: 10, teamwork: 14, ok_duration: 'on', ok_sop: 'on', ok_rework: 'on', ok_communication: 'on' };
+    assert.equal((await vt.score({ person: 'VT', ...parts })).status, 400); // not the TL
+    assert.equal((await boss.score({ person: 'VT', ...parts, ownership: 16 })).status, 400);
+    assert.equal((await boss.score({ person: 'VT', ...parts, ok_rework: '' })).status, 400); // not correct, no new mark
+    assert.equal((await vt.self({ ownership: 11, teamwork: 13 })).status, 303);
+    assert.match((await vt.get('/marks'))[1], /Ownership<i>TM \+ TL<\/i>[\s\S]*?<b>11<small>\/15/);
+    assert.equal((await boss.score({ person: 'VT', ...parts, rework: 9, remark: '<script>x secret reason' })).status, 303);
+    assert.equal((await vt.self({ ownership: 15, teamwork: 15 })).status, 400); // the TL gave them
     const [, bossHome] = await boss.get('/marks');
-    assert.match(bossHome, /SOP<\/span>[\s\S]*?<b>12<small>\/15/);
+    assert.match(bossHome, /Rework<i>auto<\/i>[\s\S]*?<b>9<small>\/15[\s\S]*?changed by the TL/);
+    assert.match(bossHome, /Ownership<i>TM \+ TL<\/i>[\s\S]*?<b>10<small>\/15[\s\S]*?The TM gave 11/);
     assert.match(bossHome, /Duration<i>auto/);
     assert.match(bossHome, /&#60;script&#62;x secret reason/);
     assert.match(bossHome, /open &#60;b&#62;/);
@@ -156,7 +163,7 @@ test('the web page', async (t) => {
     for (const path of ['/', '/marks', '/history?person=VT']) {
         const [status, body] = await vt.get(path);
         assert.equal(status, 200);
-        assert.equal(body.includes('secret reason') || body.includes('>SOP<'), false, path);
+        assert.equal(body.includes('secret reason') || body.includes('changed by the TL') || body.includes('TL: correct'), false, path);
     }
     assert.equal((await other.get('/history?person=VT'))[0], 403);
     assert.equal((await vt.get('/history?person=RK'))[0], 403);
@@ -380,19 +387,28 @@ test('the WhatsApp page shows each message and what the bot did', async (t) => {
     assert.equal((await as('VT', '/whatsapp'))[0], 403);
 });
 
-test('weekly mark: 6 parts out of 100', () => {
+test('weekly mark: 7 parts out of 100', () => {
     const { weekScore, TOTAL } = require('../src/marks');
     const H = 3600000;
     const work = {
-        list: [{ done: true, ms: 1 * H }, { done: true, ms: 6 * H }, { done: false }],
+        list: [{ id: 1, done: true, ms: 1 * H, started: true }, { id: 2, done: true, ms: 6 * H, started: false }, { done: false }],
         done: 2, onTime: 1, overdue: 1, rework: [{ no: '05-1' }],
     };
-    const score = weekScore(work, { sop: 12, ownership: 10, teamwork: 15, remark: 'ok' });
-    const value = Object.fromEntries(score.parts.map((p) => [p.key, p.value]));
-    // Duration: (1 + 0.5) / 2 of 20. Punctuality: 1 of 3 on time. Rework: 15 - 5.
-    assert.deepEqual(value, { duration: 15, punctuality: 6.7, sop: 12, rework: 10, ownership: 10, teamwork: 15 });
-    assert.equal(score.total, 68.7);
+    const sopDone = (id) => id === 1;
+    const value = (score) => Object.fromEntries(score.parts.map((p) => [p.key, p.value]));
+    // Nothing given: the auto parts count as they are. Duration (1 + 0.5) / 2 of 15,
+    // SOP 1 of 2, Rework 15 - 5, Communication 1 of 2 with S.
+    const none = weekScore(work, null, sopDone);
+    assert.deepEqual(value(none), { duration: 11.3, punctuality: null, sop: 7.5, rework: 10, ownership: null, teamwork: null, communication: 5 });
+    assert.deepEqual([none.total, none.complete], [33.8, false]);
+    // The TL mark is the final one.
+    const given = {
+        TL: { duration: { value: 11.3, ok: 1 }, punctuality: { value: 12 }, sop: { value: 7.5, ok: 1 }, rework: { value: 9, ok: 0 }, ownership: { value: 10 }, teamwork: { value: 14 }, communication: { value: 5, ok: 1 } },
+        TM: { ownership: { value: 11 }, teamwork: { value: 13 } },
+        remark: 'ok',
+    };
+    const score = weekScore(work, given, sopDone);
+    assert.deepEqual(value(score), { duration: 11.3, punctuality: 12, sop: 7.5, rework: 9, ownership: 10, teamwork: 14, communication: 5 });
+    assert.deepEqual([score.total, score.complete, score.parts.find((p) => p.key === 'ownership').tm], [68.8, true, 11]);
     assert.equal(TOTAL, 100);
-    const none = weekScore({ list: [], done: 0, onTime: 0, overdue: 0, rework: [] }, null);
-    assert.deepEqual([none.total, none.complete], [35, false]);
 });
