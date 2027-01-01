@@ -19,7 +19,7 @@ test('pending photo: numbers match the caption, text is escaped', () => {
     ];
     const html = buildPendingHtml(tasks, now);
     assert.match(html, /16\.12\.26 · 7:00 PM/);
-    assert.match(html, /P-VT R7 REPORT/);
+    assert.match(html, /P-VT, R7 REPORT/);
     assert.match(html, /<b>3<\/b><span>Pending<\/span><\/div><div class="stat late"><b>1<\/b>/);
     assert.match(html, /<img class="logo" src="data:image\/png;base64,/);
     assert.match(html, /Change &lt;gasket&gt;/);
@@ -35,22 +35,22 @@ test('PMT work: PMT mark in the photo, own title, own caption', () => {
     const { photoCaption, isPhotoCaption } = require('../src/pending-photo');
     const now = new Date(2026, 11, 16, 19, 0);
     const tasks = [{ id: 7, assignee: 'VT', task_text: 'Grease the padder', due_date: '2026-12-16', pmt: true }];
-    const html = buildPendingHtml(tasks, now, 'P-RT R7 REPORT');
-    assert.match(html, /<h1>P-RT R7 REPORT<\/h1>/);
+    const html = buildPendingHtml(tasks, now, 'P-RT, R7 REPORT');
+    assert.match(html, /<h1>P-RT, R7 REPORT<\/h1>/);
     assert.match(html, /<tr class="pmt"><td class="no">07<\/td><td><span class="tag pmt">&#9881; PMT<\/span>Grease the padder/);
-    assert.match(buildPendingHtml(tasks, now), /<h1>P-VT R7 REPORT<\/h1>/);
+    assert.match(buildPendingHtml(tasks, now), /<h1>P-VT, R7 REPORT<\/h1>/);
     const caption = photoCaption(tasks, now, 'PMT pending works');
     assert.match(caption, /^\*PMT pending works 16\.12\.26/);
     assert.equal(isPhotoCaption(caption), true);
     // Tomorrow's PMT checks under their person, without a number; a person with only checks too.
     const checks = [{ who: 'VT', text: 'Air leak should check', machine: '6T', due: '2026-12-17' }, { who: 'VT', text: 'Vibration', machine: '6T', due: '2026-12-17' }, { who: 'RK', text: 'Belt <tight>', machine: '', due: '2026-12-17' }, { who: null, text: 'Oil level', machine: 'S1', due: '2026-12-17' }];
-    const withChecks = buildPendingHtml(tasks, now, 'P-RT R7 REPORT', checks);
+    const withChecks = buildPendingHtml(tasks, now, 'P-RT, R7 REPORT', checks);
     assert.match(withChecks, /VT <span>· 1 work · 2 checks tomorrow<\/span>[\s\S]*Grease the padder[\s\S]*<td class="no">&#10003;<\/td><td><span class="tag check">PMT check<\/span><b>2 checks<\/b><\/td><td class="mc">6T<\/td>[\s\S]*Tomorrow/);
     assert.match(withChecks, /RK <span>· 1 check tomorrow<\/span>[\s\S]*<b>1 check<\/b><\/td><td class="mc none">—<[\s\S]*Not assigned <span>· 1 check tomorrow[\s\S]*<b>1 check<\/b><\/td><td class="mc">S1</);
     assert.equal(withChecks.includes('Air leak should check'), false); // only the count
     assert.match(withChecks, /<b>4<\/b><span>Checks tmrw/);
     assert.match(photoCaption(tasks, now, 'PMT pending works', checks), /PMT checks tomorrow: VT 2, RK 1, Not assigned 1\nStart/);
-    assert.match(buildPendingHtml([], now, 'P-RT R7 REPORT', checks), /<b>2 checks<\/b><\/td><td class="mc">6T/);
+    assert.match(buildPendingHtml([], now, 'P-RT, R7 REPORT', checks), /<b>2 checks<\/b><\/td><td class="mc">6T/);
 });
 
 test('tasks with a Todoist priority stand first in the photo', () => {

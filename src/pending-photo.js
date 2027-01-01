@@ -89,8 +89,8 @@ const areaLabel = (area) => area.replace(/\bmechine\b/gi, 'machine');
 // { assignee, task_text, due_date, area }. now is a Date.
 // title: R7_TITLE, or PMT_TITLE for a PMT group. A task with pmt: true
 // gets a PMT mark.
-const R7_TITLE = 'P-VT R7 REPORT';
-const PMT_TITLE = 'P-RT R7 REPORT';
+const R7_TITLE = 'P-VT, R7 REPORT';
+const PMT_TITLE = 'P-RT, R7 REPORT';
 
 // checks: PMT checklist items due tomorrow, [{ who, text, machine, due }]
 // (see pmt.js). They stand under their person, one line for each machine with
