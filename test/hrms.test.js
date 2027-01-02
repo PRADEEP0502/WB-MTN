@@ -25,13 +25,15 @@ test('HRMS: late and absent days of one week, and the Punctuality mark', () => {
 test('HRMS: read from HRMS_URL, only our tickets; Punctuality becomes auto', async () => {
     const team = parseTeam({ VT: { tl: 'BOSS', hrms: 1234 }, RK: { tl: 'BOSS' }, BOSS: {} });
     const asked = [];
+    const sent = [];
     const hrms = createHrms({
-        url: 'http://hrms.test/', team, now: () => new Date(2026, 11, 17, 10),
-        fetchJson: async (address) => { asked.push(address); return { records: rows }; },
+        url: 'http://hrms.test/', user: 'admin', password: 'pw', team, now: () => new Date(2026, 11, 17, 10),
+        fetchJson: async (address, headers) => { asked.push(address); sent.push(headers); return { records: rows }; },
     });
     assert.equal(hrms.on, true);
     await hrms.start();
     assert.deepEqual(asked, ['http://hrms.test/api/records?from=2026-12-07&to=2026-12-17']);
+    assert.deepEqual(sent, [{ Authorization: `Basic ${Buffer.from('admin:pw').toString('base64')}` }]); // the HRMS sign-in
     assert.equal(hrms.weekOf('VT', '2026-12-14').late, 2);
     assert.equal(hrms.weekOf('RK', '2026-12-14'), null); // no ticket in team.json
     assert.equal(createHrms({ url: '', team }).on, false);

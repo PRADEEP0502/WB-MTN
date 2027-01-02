@@ -44,7 +44,9 @@ function punctualityOf(count, max) {
 // url: HRMS_URL. team: from parseTeam (each person may have hrms). It reads the
 // rows from two Mondays ago up to today, every 30 minutes. weekOf(person, week)
 // gives the counts, or null (no HRMS, no ticket, or no day in the HRMS yet).
-function createHrms({ url, team, now = () => new Date(), fetchJson = defaultFetch, log = console.log }) {
+function createHrms({ url, user, password, team, now = () => new Date(), fetchJson = defaultFetch, log = console.log }) {
+    // The HRMS asks for its sign-in on /api/records (HRMS_USER, HRMS_PASSWORD in .env).
+    const headers = user ? { Authorization: `Basic ${Buffer.from(`${user}:${password || ''}`).toString('base64')}` } : {};
     const base = String(url || '').trim().replace(/\/+$/, '');
     const tickets = new Map([...team].filter(([, p]) => p.hrms).map(([name, p]) => [name, String(p.hrms)]));
     let rows = [];
@@ -57,7 +59,7 @@ function createHrms({ url, team, now = () => new Date(), fetchJson = defaultFetc
         const monday = (() => { const d = new Date(`${today}T12:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return toIsoDate(d); })();
         const from = addDays(monday, -7);
         try {
-            const answer = await fetchJson(`${base}/api/records?from=${from}&to=${today}`);
+            const answer = await fetchJson(`${base}/api/records?from=${from}&to=${today}`, headers);
             const wanted = new Set(tickets.values());
             rows = (answer?.records || []).filter((r) => wanted.has(String(r.ticket).trim()))
                 .map((r) => ({ date: r.date, ticket: String(r.ticket).trim(), late_min: r.late_min, status: r.status || '' }));
@@ -86,8 +88,9 @@ function createHrms({ url, team, now = () => new Date(), fetchJson = defaultFetc
     };
 }
 
-async function defaultFetch(address) {
-    const res = await fetch(address, { signal: AbortSignal.timeout(20000) });
+async function defaultFetch(address, headers = {}) {
+    const res = await fetch(address, { headers, signal: AbortSignal.timeout(20000) });
+    if (res.status === 401) throw new Error('HRMS answered 401: set HRMS_USER and HRMS_PASSWORD in .env (the HRMS sign-in)');
     if (!res.ok) throw new Error(`HRMS answered ${res.status}`);
     return res.json();
 }

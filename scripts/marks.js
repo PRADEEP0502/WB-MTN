@@ -68,7 +68,7 @@ try {
     const team = loadTeam();
     const photo = process.env.WA_GROUP_IDS ? loadPendingPhoto(loadGroupIds()) : null;
     // Punctuality from our HRMS (HRMS_URL in .env, "hrms" ticket numbers in team.json).
-    const hrms = createHrms({ url: process.env.HRMS_URL, team });
+    const hrms = createHrms({ url: process.env.HRMS_URL, user: process.env.HRMS_USER, password: process.env.HRMS_PASSWORD, team });
     if (hrms.on) {
         hrms.start()?.then(() => console.log(`HRMS attendance: ${hrms.readAt() ? 'read' : 'not read yet'}`));
     } else if (process.env.HRMS_URL) {

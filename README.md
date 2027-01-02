@@ -260,7 +260,7 @@ Setup:
    }
    ```
 
-   For Punctuality from the HRMS, add each person's HRMS ticket number: `"VT": { "tl": "PRADEEP", "hrms": "1234" }`, and put the HRMS address in `.env`: `HRMS_URL=http://127.0.0.1:8081` (the HRMS on the same server). The app reads the attendance every 30 minutes and only reads; it changes nothing in the HRMS.
+   For Punctuality from the HRMS, add each person's HRMS ticket number: `"VT": { "tl": "PRADEEP", "hrms": "1234" }`, and put the HRMS address in `.env`: `HRMS_URL=http://127.0.0.1:8081` (the HRMS on the same server), and the HRMS sign-in: `HRMS_USER=` and `HRMS_PASSWORD=` (the same as in the HRMS settings.env). The app reads the attendance every 30 minutes and only reads; it changes nothing in the HRMS.
 
    People who must see everybody, for example the managing director or the general manager, get a role: `"MD": { "role": "MD" }`, `"GM": { "role": "GM" }` or `"PRADEEP": { "role": "Admin" }`. Both see all tasks and all marks. They give no marks and have no tasks of their own here.
 
